@@ -2,12 +2,12 @@
 # subagentStatusLine: payload carries tasks[], emit one JSON row per task
 input=$(cat)
 
-transcript=$(echo "$input" | jq -r '.transcript_path // ""')
+transcript=$(printf '%s\n' "$input" | jq -r '.transcript_path // ""')
 subagents_dir="${transcript%.jsonl}/subagents"
 # \037 instead of tab: read collapses consecutive tabs; tojson escapes newlines and \037,
 # so one task stays one record; a malformed task or id is skipped, as a jq error would end the stream
 # (the id names files, so no slash or control characters)
-echo "$input" | jq -r '.tasks | arrays | .[] | objects | select(.id | strings | test("^[^/\u0000-\u001f]+$"))
+printf '%s\n' "$input" | jq -r '.tasks | arrays | .[] | objects | select(.id | strings | test("^[^/\u0000-\u001f]+$"))
   | [.id, (.status | strings // ""), tojson] | join("\u001f")' |
 while IFS="$(printf '\037')" read -r id status task; do
   [ -z "$id" ] && continue

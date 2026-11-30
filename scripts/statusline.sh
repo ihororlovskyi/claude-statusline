@@ -4,7 +4,7 @@ input=$(cat)
 # parse all fields from stdin in one jq call via eval+@sh
 # every field is type-checked before @sh: an array would become several shell words and run as a command;
 # numbers reach awk and $(( )); timestamps are floored and bounded because $(( )) takes only plain integers
-eval "$(echo "$input" | jq -r '
+eval "$(printf '%s\n' "$input" | jq -r '
   def str: if type == "string" then . else "" end;
   def num: if type == "number" then tostring else "" end;
   def int: if type == "number" and . >= 0 and . < 1e12 then floor | tostring else "" end;
@@ -28,7 +28,8 @@ eval "$(echo "$input" | jq -r '
   "weekly_reset=" + (.rate_limits.seven_day.resets_at | int | @sh),
   "pr_number="    + (pr.number | int | @sh),
   "pr_state="     + (pr.review_state | str | select(test("^[a-z_]*$")) // "" | @sh),
-  "pr_kind="      + (pr.kind | str | select(. == "mr") // "" | @sh)
+  "pr_kind="      + (pr.kind | str | select(. == "mr") // "" | @sh),
+  "pr_url="       + (pr.url | str | select(length < 500 and test("\\Ahttps://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+\\z")) // "" | @sh)
 ')"
 
 claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -129,7 +130,8 @@ gh_slug() {
 }
 
 # " · PR #N" for a PR number and state; state words follow pr.review_state, plus merged/closed.
-# Colors follow the footer badge: gray "PR", the number yellow while waiting for review
+# Colors follow the footer badge: gray "PR", the number yellow while waiting for review.
+# With a URL as the fourth argument "#N" is an OSC 8 hyperlink (a terminal without support drops it)
 pr_label() {
   case "$1" in ''|*[!0-9]*) return ;; esac
   col=33 suffix=""
@@ -140,7 +142,11 @@ pr_label() {
     merged) col=35 suffix=" merged" ;;
     closed) col=90 suffix=" closed" ;;
   esac
-  printf " ${gray}· %s\033[0m \033[0;%sm#%s%s\033[0m" "${3:-PR}" "$col" "$1" "$suffix"
+  if [ -n "${4:-}" ]; then
+    printf " ${gray}· %s\033[0m \033[0;%sm\033]8;;%s\007#%s\033]8;;\007%s\033[0m" "${3:-PR}" "$col" "$4" "$1" "$suffix"
+  else
+    printf " ${gray}· %s\033[0m \033[0;%sm#%s%s\033[0m" "${3:-PR}" "$col" "$1" "$suffix"
+  fi
 }
 
 # PR cache, one "<owner/repo> <branch> <checked> <number|-> <state|->" line per branch; the
@@ -194,7 +200,7 @@ pr_cached() {
     pr_store "$1" "$2" "$now_pr" "${7:--}" "${8:--}"
     ( pr_fetch "$1" "$2" "$3" ) < /dev/null > /dev/null 2>&1 &
   fi
-  pr_label "${7:-}" "${8:-}"
+  pr_label "${7:-}" "${8:-}" "" "https://github.com/$1/pull/${7:-}"
 }
 
 cwd_root=$(git -C "$cwd" --no-optional-locks rev-parse --show-toplevel 2>/dev/null)
@@ -203,9 +209,10 @@ dir=$(basename "${cwd_root:-$cwd}")
 cwd_slug=""
 [ -n "$cwd_root" ] && cwd_slug=$(gh_slug "$cwd_root")
 # PR of the cwd branch: the payload mirrors the footer badge; without it (no gh check, or the
-# PR merged or closed) the cache
+# PR merged or closed) the cache. A payload PR links only to its own url: the number can belong
+# to another repo after a resume, so no link is built from the cwd remote
 if [ -n "$pr_number" ]; then
-  pr_str=$(pr_label "$pr_number" "$pr_state" "$([ "$pr_kind" = mr ] && echo MR)")
+  pr_str=$(pr_label "$pr_number" "$pr_state" "$([ "$pr_kind" = mr ] && echo MR)" "$pr_url")
 elif [ -n "$branch" ]; then
   pr_str=$(pr_cached "$cwd_slug" "$branch" "$cwd_root")
 else

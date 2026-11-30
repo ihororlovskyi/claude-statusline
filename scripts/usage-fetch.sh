@@ -1,0 +1,51 @@
+#!/bin/sh
+# Refreshes ~/.claude/usage-cache.json, the monthly spend behind the used: line of statusline.sh
+# (Enterprise/Team accounts). statusline.sh starts it in the background when the cache is older
+# than 5 minutes. macOS only: the OAuth token of Claude Code is read from the login keychain.
+# Every attempt leaves "<epoch> <result>" in statusline-state/usage-fetch (ok, http-403, no-token,
+# ...), never the token or the response, so a failure shows without running this by hand.
+claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+cache="$claude_dir/usage-cache.json"
+state_dir="$claude_dir/statusline-state"
+status="$state_dir/usage-fetch"
+now=$(date +%s)
+tmp=""
+
+# "<epoch> <result>" via a temp file and mv; the exit code says whether the cache was written
+finish() {
+  [ -n "$tmp" ] && rm -f "$tmp" "$tmp.json"
+  { mkdir -p "$state_dir" && printf '%s %s\n' "$now" "$1" > "$status.$$" &&
+    mv -f "$status.$$" "$status"; } 2>/dev/null || rm -f "$status.$$" 2>/dev/null
+  [ "$1" = ok ]
+  exit
+}
+
+# one attempt per 5 minutes, failed ones too: every render of a stale cache starts this script
+last=0
+[ -f "$status" ] && read -r last _ < "$status" 2>/dev/null
+case "$last" in ''|*[!0-9]*|?????????????*) last=0 ;; esac
+[ $(( now - last )) -ge 0 ] && [ $(( now - last )) -lt 300 ] && exit 0
+
+# a custom config dir has its own keychain entry under a name this script cannot derive; the
+# default entry may belong to another account, whose spend must not land in this cache
+[ "$claude_dir" = "$HOME/.claude" ] || finish custom-config-dir
+command -v security > /dev/null 2>&1 && command -v curl > /dev/null 2>&1 &&
+  command -v jq > /dev/null 2>&1 || finish missing-tool
+
+token=$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null |
+  jq -r '.claudeAiOauth.accessToken | strings' 2>/dev/null)
+# only characters that cannot end the quoted string of the curl config line below
+case "$token" in ''|*[!A-Za-z0-9._~+/=-]*) finish no-token ;; esac
+
+tmp=$(mktemp "$cache.XXXXXX" 2>/dev/null) || { tmp=""; finish no-temp-file; }
+# the token goes to curl on stdin (printf is a builtin), so it never shows in a process list
+code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+  curl -sS --max-time 10 --config - -A claude-statusline -H 'Accept: application/json' \
+    -H 'anthropic-beta: oauth-2025-04-20' -o "$tmp" -w '%{http_code}' \
+    https://api.anthropic.com/api/oauth/usage 2>/dev/null)
+case "$code" in 200) ;; [0-9][0-9][0-9]) finish "http-$code" ;; *) finish curl-error ;; esac
+
+# only the spend is kept; a response without it leaves the old cache in place
+jq -c --argjson now "$now" 'select(.spend | type == "object") | {timestamp: ($now * 1000), data: {spend}}' \
+  "$tmp" > "$tmp.json" 2>/dev/null && [ -s "$tmp.json" ] && mv -f "$tmp.json" "$cache" || finish bad-response
+finish ok

@@ -861,27 +861,32 @@ if [ -n "$used" ]; then
     fi
   fi
 
-  # Enterprise: no sess/week limits, so the spend comes from the claude.ai API cache
-  spend_used="" spend_limit="" spend_pct=""
+  # Enterprise: no sess/week limits, so the spend comes from the cache usage-fetch.sh writes
+  spend_used="" spend_limit="" spend_pct="" spend_col="" spend_old=""
   if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then
     cache_file="$claude_dir/usage-cache.json"
-    fetch_script="$claude_dir/usage-fetch.js"
+    fetch_script="$claude_dir/usage-fetch.sh"
 
-    # Refresh cache if absent or >5 min stale (background, non-blocking)
-    cache_age=999999
+    # Refresh cache if absent or >5 min stale (background, non-blocking; the fetcher spaces out
+    # its own attempts)
+    cache_age=999999 cache_ts=0
     if [ -f "$cache_file" ]; then
       cache_ts=$(jq -r '.timestamp | if type == "number" and . >= 0 and . < 1e15 then floor else 0 end' "$cache_file" 2>/dev/null)
-      [ -n "$cache_ts" ] && cache_age=$(( now - cache_ts / 1000 ))
+      [ "${cache_ts:-0}" -gt 0 ] 2>/dev/null && cache_age=$(( now - cache_ts / 1000 )) || cache_ts=0
     fi
-    [ "$cache_age" -gt 300 ] && [ -f "$fetch_script" ] && node "$fetch_script" &>/dev/null &
+    [ "$cache_age" -gt 300 ] && [ -f "$fetch_script" ] &&
+      ( sh "$fetch_script" ) < /dev/null > /dev/null 2>&1 &
 
-    # Parse cache via jq+awk
-    spend_used="" spend_limit="" spend_pct=""
-    if [ -f "$cache_file" ] && [ "$cache_age" -lt 86400 ]; then
+    # Parse cache via jq+awk. A cache older than a day is drawn with a gray percentage and its
+    # age, as the values may be stale: a line that vanished hid a broken fetcher for 17 days.
+    # A cache without a valid timestamp has an unknown age and is not drawn
+    if [ "$cache_ts" -gt 0 ]; then
+      [ "$cache_age" -ge 86400 ] && spend_col=90 spend_old=$(printf "  $gray%dd old\033[0m" "$(( cache_age / 86400 ))")
       read -r spend_used spend_limit spend_pct <<EOF
 $(jq -r '[.data.spend.used.amount_minor // 0, .data.spend.used.exponent // 2, .data.spend.limit.amount_minor // 0, .data.spend.limit.exponent // 2, .data.spend.percent // 0] | @tsv' "$cache_file" 2>/dev/null | LC_ALL=C awk -F'\t' '{
   used_m=$1+0; used_e=$2+0; lim_m=$3+0; lim_e=$4+0; pct=$5+0
-  printf "%.2f %.0f %d\n", used_m/10^used_e, lim_m/10^lim_e, pct
+  # no limit (an uncapped seat): nothing to measure the spend against, so no line
+  if (lim_m > 0) printf "%.2f %.0f %d\n", used_m/10^used_e, lim_m/10^lim_e, pct
 }')
 EOF
     fi
@@ -947,12 +952,12 @@ EOF
     fi
   fi
 
-  # Enterprise: no sess/week limits → show real usage from claude.ai API
+  # Enterprise: no sess/week limits → show the cached monthly spend
   if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then
     if [ -n "$spend_pct" ] && [ -n "$spend_used" ]; then
-      usage_bar=$(render_bar "used" "$spend_pct")
-      printf "%s%s  $cyan\$%s$gray/\$%s\033[0m%s\n" \
-        "$p6" "$usage_bar" "$spend_used" "$spend_limit" "$cost_str"
+      usage_bar=$(render_bar "used" "$spend_pct" "$spend_col")
+      printf "%s%s  $cyan\$%s$gray/\$%s\033[0m%s%s\n" \
+        "$p6" "$usage_bar" "$spend_used" "$spend_limit" "$spend_old" "$cost_str"
     fi
 
     # rest: share of the billing month already elapsed + time until reset

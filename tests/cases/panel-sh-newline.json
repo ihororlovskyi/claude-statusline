@@ -1,0 +1,3 @@
+{"transcript_path":"fixtures/session.jsonl","tasks":[
+{"id":"a1","status":"running","label":"label\nwith newline","tokenCount":157601,"model":"claude-opus-5-5"}
+]}

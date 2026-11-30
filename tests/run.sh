@@ -103,6 +103,9 @@ for f in cases/*.json; do
   script=statusline.sh
   # skills come from fixtures, not the real ~/.claude
   config="$tmp/config" home=$HOME lc=${LC_ALL:-}
+  # sh-* and panel-sh-* cases run as /bin/sh, whose echo expands backslash escapes on macOS
+  shell=bash
+  case "$name" in sh-*|panel-sh-*) shell=/bin/sh ;; esac
   case "$name" in
     panel-*) script=subagent-statusline.sh ;;
     cache-*) config="$tmp/cache-config" ;;
@@ -143,7 +146,7 @@ for f in cases/*.json; do
     mkdir -p "$config/statusline-state" && sed "s#@tmp@#$tmp#g" "cases/$name.mem" > "$mem_cache" || exit 1
   fi
   if [ -f "cases/$name.warm" ]; then
-    printf '%s' "$payload" | CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" bash "../scripts/$script" > /dev/null &&
+    printf '%s' "$payload" | CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" "$shell" "../scripts/$script" > /dev/null &&
       sed -i '' 's/^v2 .*/v2 300000/' "$mem_cache" || exit 1
   fi
   # the rate limits cache is shared by all sessions: no case may see the one an earlier case wrote
@@ -153,7 +156,7 @@ for f in cases/*.json; do
     mkdir -p "$config/statusline-state" && cp "cases/$name.limits" "$limits" || exit 1
   fi
   # the rest: bar measures today's date against the billing month
-  actual=$(printf '%s' "$payload" | CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" FAKE_NOW=1792497600 bash "../scripts/$script" |
+  actual=$(printf '%s' "$payload" | CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" FAKE_NOW=1792497600 "$shell" "../scripts/$script" |
     sed -E 's/(rest:).*/\1 <date-dependent>/')
   case "$name" in
     limits-*) actual=$(printf '%s\nrate-limits: %s' "$actual" "$(cat "$limits" 2>/dev/null || echo none)") ;;

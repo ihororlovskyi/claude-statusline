@@ -36,7 +36,7 @@ sh your-dir-name/install.sh
 
 The installer:
 
-- copies `scripts/statusline.sh` to `~/.claude/` (an existing different file is saved with a `.bak` suffix);
+- copies `scripts/statusline.sh` and `scripts/usage-fetch.sh` (the monthly spend of the `used:` line, see below) to `~/.claude/` (an existing different file is saved with a `.bak` suffix);
 - sets `statusLine` in `~/.claude/settings.json` (previous file saved as `settings.json.bak` when it changes, so a rerun keeps the original; an invalid file stops the installer before anything is written):
 
 ```json
@@ -90,7 +90,7 @@ Opus 5.5 medium · thinking:on · 13 prompts  1·4·8
 
 The session cost (on the `used` line when it is shown, else on the `cntx` line) is still an API-price estimate from Claude Code, not your contract price.
 
-If `~/.claude/usage-cache.json` exists (written by an optional `~/.claude/usage-fetch.js`, not part of this repo, refreshed in the background every 5 minutes), a monthly spend bar is added above `rest`:
+On macOS a monthly spend bar is added above `rest`. The installed `~/.claude/usage-fetch.sh` refreshes `~/.claude/usage-cache.json` in the background, at most every 5 minutes: it reads the Claude Code OAuth token from the login keychain (`Claude Code-credentials`) and asks `api.anthropic.com/api/oauth/usage`, which is not a documented API. The token goes to `curl` on stdin and is never written anywhere; only the `spend` part of the answer is cached. Delete `~/.claude/usage-fetch.sh` to turn this off (`install.sh` puts it back).
 
 ```
       cntx:░░░░░░░░░░ 4%  40,213 tok /1M  +777 tok
@@ -99,7 +99,9 @@ If `~/.claude/usage-cache.json` exists (written by an optional `~/.claude/usage-
       session started 09:40  going 3h 12m  cache 2m 41s  total 1,234,567 tok  +4,321 tok
 ```
 
-Expected cache shape: `{"timestamp": <ms>, "data": {"spend": {"used": {"amount_minor", "exponent"}, "limit": {"amount_minor", "exponent"}, "percent"}}}`. A cache older than 24 hours is ignored.
+A cache older than 24 hours is still drawn, with a gray percentage and its age (`used:██░░░░░░░░ 25%  $123.45/$500  3d old`): the fetcher has stopped working. `~/.claude/statusline-state/usage-fetch` holds the time and result of its last attempt (`ok`, `http-403`, `no-token`, `bad-response`, `curl-error`, `missing-tool`, `custom-config-dir`; `started` while an attempt runs). With a custom `CLAUDE_CONFIG_DIR` the fetcher does nothing: that account's keychain entry has another name. An older `~/.claude/usage-fetch.js` is no longer run and can be deleted.
+
+Cache shape: `{"timestamp": <ms>, "data": {"spend": {"used": {"amount_minor", "exponent"}, "limit": {"amount_minor", "exponent"}, "percent"}}}`; one without a valid `timestamp` or without a spend limit is not drawn.
 
 **Agent panel** (`subagentStatusLine`, `scripts/subagent-statusline.sh`)
 

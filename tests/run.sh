@@ -1,7 +1,9 @@
 #!/bin/bash
 # Snapshot tests: render every payload in cases/ and compare it with expected/<name>.txt.
 # panel-* cases go to the agent panel script, the rest to the main status line.
-# cache-* cases get a config dir with a fresh usage-cache.json and no skills; every case runs at a
+# cache-* cases get a config dir with a fresh usage-cache.json and no skills (stale-* a three-day-old
+# one, notime-* one without a timestamp); after the cases usage-fetch.sh runs against security and
+# curl stubs; every case runs at a
 # fixed now, 2026-10-20 12:00 UTC (a date stub answers "date +%s"); @repo@ in a payload
 # is replaced with a scratch git repo on branch "feature" with an untracked file, and @tmp@ in a
 # payload, transcript, script a transcript runs (*.py) or seed with the dir of the other scratch
@@ -94,6 +96,19 @@ acme/wip dev $now 12 draft
 PRS
 printf '{"timestamp":%s000,"data":{"spend":{"used":{"amount_minor":12345,"exponent":2},"limit":{"amount_minor":50000,"exponent":2},"percent":25}}}\n' \
   "$(date +%s)" > "$tmp/cache-config/usage-cache.json"
+# stale-* cases: the same cache written three days before the fixed now; notime-* cases: one
+# without a timestamp, whose age is unknown
+mkdir "$tmp/stale-config" "$tmp/notime-config" || exit 1
+printf '{"timestamp":%s000,"data":{"spend":{"used":{"amount_minor":12345,"exponent":2},"limit":{"amount_minor":50000,"exponent":2},"percent":25}}}\n' \
+  "$(( 1792497600 - 3 * 86400 ))" > "$tmp/stale-config/usage-cache.json"
+printf '{"data":{"spend":{"used":{"amount_minor":12345,"exponent":2},"limit":{"amount_minor":50000,"exponent":2},"percent":25}}}\n' \
+  > "$tmp/notime-config/usage-cache.json"
+# nolimit-* cases: a fresh cache of an account without a spend limit
+mkdir "$tmp/nolimit-config" || exit 1
+printf '{"timestamp":%s000,"data":{"spend":{"used":{"amount_minor":0,"exponent":2},"limit":null,"percent":null,"enabled":false}}}\n' \
+  "$(date +%s)" > "$tmp/nolimit-config/usage-cache.json"
+# the stale cache makes the status line start the fetcher: a stub that leaves a marker
+printf '#!/bin/sh\ntouch "$CLAUDE_CONFIG_DIR/fetch-ran"\n' > "$tmp/stale-config/usage-fetch.sh" || exit 1
 
 update=""
 [ "$1" = "--update" ] && update=1
@@ -109,6 +124,9 @@ for f in cases/*.json; do
   case "$name" in
     panel-*) script=subagent-statusline.sh ;;
     cache-*) config="$tmp/cache-config" ;;
+    stale-*) config="$tmp/stale-config" ;;
+    notime-*) config="$tmp/notime-config" ;;
+    nolimit-*) config="$tmp/nolimit-config" ;;
     mem-*) config="$tmp/mem-config" home="$tmp/home" lc=en_US.UTF-8 ;;
   esac
   # jq --arg keeps the substituted path valid JSON whatever characters $TMPDIR has
@@ -173,4 +191,52 @@ for f in cases/*.json; do
     fail=1
   fi
 done
+
+# the stale-* case started the fetcher stub in the background
+i=0; while [ ! -e "$tmp/stale-config/fetch-ran" ] && [ $i -lt 20 ]; do sleep 0.1; i=$(( i + 1 )); done
+if [ -e "$tmp/stale-config/fetch-ran" ]; then echo "ok      usage-fetch-started"; else echo "FAIL    usage-fetch-started"; fail=1; fi
+
+# usage-fetch.sh against security and curl stubs: no keychain and no network. The curl stub
+# records its arguments, stdin and the attempt record it runs under, writes $CURL_BODY to the -o
+# file and prints $CURL_CODE
+fh="$tmp/fetch-home" fb="$tmp/fetch-bin"
+mkdir -p "$fh/.claude" "$fb" || exit 1
+printf '#!/bin/sh\necho %s\n' "'{\"claudeAiOauth\":{\"accessToken\":\"tok-SECRET_1\"}}'" > "$fb/security"
+cat > "$fb/curl" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" > "$CURL_LOG.argv"
+cat > "$CURL_LOG.stdin"
+cat "$HOME/.claude/statusline-state/usage-fetch" > "$CURL_LOG.seen" 2>&1
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+printf '%s' "$CURL_BODY" > "$out"
+printf '%s' "$CURL_CODE"
+STUB
+chmod +x "$fb/security" "$fb/curl" || exit 1
+fc="$fh/.claude/usage-cache.json" fs="$fh/.claude/statusline-state/usage-fetch"
+good='{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"other":"dropped"}'
+# fetch <seconds after the fixed now> <http code> <body> [config dir]
+fetch() {
+  rm -f "$tmp/curl.argv" "$tmp/curl.stdin"
+  env -u CLAUDE_CONFIG_DIR ${4:+CLAUDE_CONFIG_DIR="$4"} HOME="$fh" PATH="$fb:$PATH" FAKE_NOW=$(( 1792497600 + $1 )) \
+    CURL_LOG="$tmp/curl" CURL_CODE="$2" CURL_BODY="$3" sh ../scripts/usage-fetch.sh
+}
+check() {
+  if [ "$2" = "$3" ]; then echo "ok      $1"; else echo "FAIL    $1"; printf '  got:  %s\n  want: %s\n' "$2" "$3"; fail=1; fi
+}
+fetch 0 200 "$good"
+check usage-fetch-cache "$(cat "$fc" 2>&1)" '{"timestamp":1792497600000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1}}}'
+check usage-fetch-status "$(cat "$fs" 2>&1)" '1792497600 ok'
+check usage-fetch-in-flight "$(cat "$tmp/curl.seen" 2>&1)" '1792497600 started'
+check usage-fetch-token-on-stdin "$(grep -c SECRET "$tmp/curl.argv") $(cat "$tmp/curl.stdin")" '0 header = "Authorization: Bearer tok-SECRET_1"'
+fetch 100 403 denied
+check usage-fetch-throttled "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$fs")" ' 1792497600 ok'
+before=$(cat "$fc")
+fetch 400 403 '<html>Just a moment...</html>'
+check usage-fetch-403 "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept) $(ls "$fh/.claude" | tr '\n' ' ')" \
+  '1792498000 http-403 cache-kept statusline-state usage-cache.json '
+fetch 800 200 '{"five_hour":{}}'
+check usage-fetch-no-spend "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept)" '1792498400 bad-response cache-kept'
+mkdir "$tmp/fetch-custom" && fetch 0 200 "$good" "$tmp/fetch-custom"
+check usage-fetch-custom-dir "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$tmp/fetch-custom/statusline-state/usage-fetch" 2>&1) $(ls "$tmp/fetch-custom" | tr '\n' ' ')" \
+  ' 1792497600 custom-config-dir statusline-state '
 exit $fail

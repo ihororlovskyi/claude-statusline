@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs statusline.sh into ~/.claude and wires statusLine in settings.json (Claude Code 2.1.323+ has no subagentStatusLine);
+# Installs statusline.sh and usage-fetch.sh into ~/.claude and wires statusLine in settings.json (Claude Code 2.1.323+ has no subagentStatusLine);
 # turns off the footer PR badge in ~/.claude.json, as line 1 of the status line shows the PR.
 set -eu
 
@@ -7,7 +7,7 @@ REPO="ihororlovskyi/claude-statusline"
 BRANCH="${CLAUDE_STATUSLINE_BRANCH:-main}"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
-FILES="statusline.sh"
+FILES="statusline.sh usage-fetch.sh"
 
 command -v jq > /dev/null 2>&1 || { echo "error: jq is required (brew install jq)" >&2; exit 1; }
 

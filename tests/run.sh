@@ -197,7 +197,8 @@ i=0; while [ ! -e "$tmp/stale-config/fetch-ran" ] && [ $i -lt 20 ]; do sleep 0.1
 if [ -e "$tmp/stale-config/fetch-ran" ]; then echo "ok      usage-fetch-started"; else echo "FAIL    usage-fetch-started"; fail=1; fi
 
 # usage-fetch.sh against security and curl stubs: no keychain and no network. The curl stub
-# records its arguments and stdin, writes $CURL_BODY to the -o file and prints $CURL_CODE
+# records its arguments, stdin and the attempt record it runs under, writes $CURL_BODY to the -o
+# file and prints $CURL_CODE
 fh="$tmp/fetch-home" fb="$tmp/fetch-bin"
 mkdir -p "$fh/.claude" "$fb" || exit 1
 printf '#!/bin/sh\necho %s\n' "'{\"claudeAiOauth\":{\"accessToken\":\"tok-SECRET_1\"}}'" > "$fb/security"
@@ -205,6 +206,7 @@ cat > "$fb/curl" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" > "$CURL_LOG.argv"
 cat > "$CURL_LOG.stdin"
+cat "$HOME/.claude/statusline-state/usage-fetch" > "$CURL_LOG.seen" 2>&1
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
 printf '%s' "$CURL_BODY" > "$out"
 printf '%s' "$CURL_CODE"
@@ -224,6 +226,7 @@ check() {
 fetch 0 200 "$good"
 check usage-fetch-cache "$(cat "$fc" 2>&1)" '{"timestamp":1792497600000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1}}}'
 check usage-fetch-status "$(cat "$fs" 2>&1)" '1792497600 ok'
+check usage-fetch-in-flight "$(cat "$tmp/curl.seen" 2>&1)" '1792497600 started'
 check usage-fetch-token-on-stdin "$(grep -c SECRET "$tmp/curl.argv") $(cat "$tmp/curl.stdin")" '0 header = "Authorization: Bearer tok-SECRET_1"'
 fetch 100 403 denied
 check usage-fetch-throttled "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$fs")" ' 1792497600 ok'

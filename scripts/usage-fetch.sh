@@ -11,11 +11,16 @@ status="$state_dir/usage-fetch"
 now=$(date +%s)
 tmp=""
 
-# "<epoch> <result>" via a temp file and mv; the exit code says whether the cache was written
-finish() {
-  [ -n "$tmp" ] && rm -f "$tmp" "$tmp.json"
+# "<epoch> <result>" via a temp file and mv
+mark() {
   { mkdir -p "$state_dir" && printf '%s %s\n' "$now" "$1" > "$status.$$" &&
     mv -f "$status.$$" "$status"; } 2>/dev/null || rm -f "$status.$$" 2>/dev/null
+}
+
+# the exit code says whether the cache was written
+finish() {
+  [ -n "$tmp" ] && rm -f "$tmp" "$tmp.json"
+  mark "$1"
   [ "$1" = ok ]
   exit
 }
@@ -25,6 +30,9 @@ last=0
 [ -f "$status" ] && read -r last _ < "$status" 2>/dev/null
 case "$last" in ''|*[!0-9]*|?????????????*) last=0 ;; esac
 [ $(( now - last )) -ge 0 ] && [ $(( now - last )) -lt 300 ] && exit 0
+# recorded before the keychain and the network (up to 10 s), so the renders in between start
+# no second fetcher; "started" stays only when the script was killed
+mark started
 
 # a custom config dir has its own keychain entry under a name this script cannot derive; the
 # default entry may belong to another account, whose spend must not land in this cache

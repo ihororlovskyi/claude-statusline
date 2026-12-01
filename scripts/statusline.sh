@@ -49,9 +49,15 @@ git_info=""
 branch=$(git -C "$cwd" --no-optional-locks symbolic-ref --short HEAD 2>/dev/null)
 [ -n "$branch" ] && git_info=$(git_label "$cwd" "$branch")
 
-# labelled progress bar; $3 is the color of the percentage (default white), $4 replaces its text
+# labelled progress bar; $3 is the color of the percentage (default white), $4 replaces its text.
+# The label is right-aligned to $bar_lw columns (the widest label drawn, colon included): the
+# spaces come after an ANSI reset, which is no whitespace, so a trim of the leading whitespace of
+# the line (Claude Code trims status lines, unverified for these) keeps them
 render_bar() {
   label="$1"
+  pad=$(( ${bar_lw:-0} - ${#label} - 1 ))
+  lead="\033[0m"
+  while [ "$pad" -gt 0 ]; do lead="$lead "; pad=$(( pad - 1 )); done
   pct_int="$2"
   filled=$(( pct_int * 10 / 100 ))
   [ "$filled" -lt 0 ] && filled=0
@@ -63,7 +69,7 @@ render_bar() {
   col=32
   [ "$pct_int" -ge 50 ] && col=33
   [ "$pct_int" -ge 80 ] && col=31
-  printf "$gray%s:\033[0m\033[0;%sm%s\033[0m \033[0;%sm%s%%\033[0m" "$label" "$col" "$bar" "${3:-37}" "${4:-$pct_int}"
+  printf "$lead$gray%s:\033[0m\033[0;%sm%s\033[0m \033[0;%sm%s%%\033[0m" "$label" "$col" "$bar" "${3:-37}" "${4:-$pct_int}"
 }
 
 fmt_eta_hm() {
@@ -94,7 +100,7 @@ awk_fmt='
 model_str=""
 [ -n "$model" ] && model_str=$(printf "$mag%s\033[0m" "$model")
 [ -n "$effort_val" ] && model_str=$(printf "%s${model_str:+ }$mag%s\033[0m" "$model_str" "$effort_val")
-# session cost: on the sess line, else on the used line, else on the cntx line, else (no context
+# session cost: on the 5hour line, else on the used line, else on the session line, else (no context
 # data) at the end of line 1
 cost_line1=""
 cost_str=$(LC_ALL=C awk -v c="${cost_usd:-0}" -v col="$cyan" 'BEGIN { if (c + 0 > 0) printf "  %s$%.2f\033[0m", col, c }')
@@ -108,8 +114,8 @@ session_ok=""
 case "$session_id" in ''|*[!A-Za-z0-9_-]*) ;; *) session_ok=1 ;; esac
 
 # rate limits belong to the account, not the session: saved whenever the payload has them as
-# "<sess %> <sess reset> <week %> <week reset>" ("-" when absent), so a payload without them (the
-# first one after /restart, until an API response) still draws sess/week, not the Enterprise lines
+# "<5hour %> <5hour reset> <week %> <week reset>" ("-" when absent), so a payload without them (the
+# first one after /restart, until an API response) still draws 5hour/week, not the Enterprise lines
 limits_cache="$state_dir/rate-limits"
 if [ -n "$session_pct$weekly_pct" ]; then
   limits_line="${session_pct:--} ${session_reset:--} ${weekly_pct:--} ${weekly_reset:--}"
@@ -906,7 +912,7 @@ if [ -n "$used" ]; then
     fi
   fi
 
-  # Enterprise: no sess/week limits, so the spend comes from the cache usage-fetch.sh writes
+  # Enterprise: no 5hour/week limits, so the spend comes from the cache usage-fetch.sh writes
   spend_used="" spend_limit="" spend_pct="" spend_col="" spend_old=""
   if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then
     cache_file="$claude_dir/usage-cache.json"
@@ -938,7 +944,7 @@ EOF
 
   fi
 
-  # line 3: cntx bar + exact tokens / window size + growth since the previous prompt (one awk call)
+  # line 3: session bar + exact tokens / window size + growth since the previous prompt (one awk call)
   ctx_info=$(LC_ALL=C awk -v s="${ctx_size:-0}" -v n="$ctx_n" -v d="$delta" -v g="$gray" '
   # thousands separators by hand: the %\047d flag is not portable across awk implementations
   function group(x,   u) {
@@ -954,7 +960,7 @@ EOF
   if (d > 0) printf "  \033[0;%sm+%s\033[0m %stok\033[0m", col, group(d), g
 }')
   # agent time: the finished turns plus a running one in white, then "+" the running or last turn
-  # in gray, at the end of the last line (week, else rest, else cntx)
+  # in gray, at the end of the last line (week, else rest, else session)
   time_str=$(LC_ALL=C awk -v t="$turns" -v now="$(date +%s)" -v g="$gray" "$awk_fmt"'
   BEGIN {
     if (split(t, f, " ") < 3) exit
@@ -972,14 +978,20 @@ EOF
   elif [ -z "$session_pct" ] && [ -n "$month_start" ] && [ -n "$next_month" ]; then rest_time=$time_str
   else ctx_info="$ctx_info$time_str"
   fi
-  ctx_bar=$(render_bar "cntx" "$used_int")
-  # without a sess line the cost goes on the used line, else here
+  # bar labels: session (the context bar, always drawn and the widest) and 5hour; the width is
+  # the widest label drawn, colon included, so a longer label added later widens every bar line
+  lbl_ctx=session lbl_5h=5hour lbl_week=week
+  bar_lw=$(( ${#lbl_ctx} + 1 ))
+  [ -n "$session_pct" ] && [ $(( ${#lbl_5h} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_5h} + 1 ))
+  [ -n "$weekly_pct" ] && [ $(( ${#lbl_week} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_week} + 1 ))
+  ctx_bar=$(render_bar "$lbl_ctx" "$used_int")
+  # without a 5hour line the cost goes on the used line, else here
   [ -z "$session_pct" ] && { [ -z "$spend_pct" ] || [ -z "$spend_used" ]; } && ctx_info="$ctx_info$cost_str"
   printf "%s%s  %s\n" "$p6" "$ctx_bar" "$ctx_info"
 
-  # line 4: sess
+  # line 4: 5hour
   if [ -n "$session_pct" ]; then
-    sess_bar=$(render_bar "sess" "$session_pct" "$limits_col" "$session_txt")
+    sess_bar=$(render_bar "$lbl_5h" "$session_pct" "$limits_col" "$session_txt")
     if [ -n "$session_reset" ]; then
       printf "%s%s  $gray%s  %s\033[0m%s\n" "$p6" "$sess_bar" "$(fmt_reset_at "$session_reset")" "$(fmt_eta_hm $(( session_reset - now )))" "$cost_str"
     else
@@ -989,7 +1001,7 @@ EOF
 
   # line 5: week
   if [ -n "$weekly_pct" ]; then
-    week_bar=$(render_bar "week" "$weekly_pct" "$limits_col" "$weekly_txt")
+    week_bar=$(render_bar "$lbl_week" "$weekly_pct" "$limits_col" "$weekly_txt")
     if [ -n "$weekly_reset" ]; then
       printf "%s%s  $gray%s  %s\033[0m%s\n" "$p6" "$week_bar" "$(fmt_reset_at "$weekly_reset")" "$(fmt_eta_dhm $(( weekly_reset - now )))" "$week_time"
     else
@@ -997,7 +1009,7 @@ EOF
     fi
   fi
 
-  # Enterprise: no sess/week limits → show the cached monthly spend
+  # Enterprise: no 5hour/week limits → show the cached monthly spend
   if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then
     if [ -n "$spend_pct" ] && [ -n "$spend_used" ]; then
       usage_bar=$(render_bar "used" "$spend_pct" "$spend_col")

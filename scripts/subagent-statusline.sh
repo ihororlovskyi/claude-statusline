@@ -70,7 +70,7 @@ while IFS="$(printf '\037')" read -r id status task; do
     | ($meta.desc // "" | gsub("[\u0000-\u001f\u007f]"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "")
         | if length > 40 then .[:39] + "…" else . end) as $adesc
     | (if ($atype == "general-purpose" or $atype == "fork") and $adesc != "" then $adesc else $atype end) as $aname
-    # tokens: same absolute thresholds and colors as the main cntx line
+    # tokens: same absolute thresholds and colors as the main session line
     | (($t.tokenCount | numbers) // 0 | floor) as $tok
     | {id: $t.id, content: (
         "↳"

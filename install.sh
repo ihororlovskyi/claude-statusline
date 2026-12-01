@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs statusline.sh and usage-fetch.sh into ~/.claude and wires statusLine in settings.json (Claude Code 2.1.323+ has no subagentStatusLine);
+# Installs statusline.sh and usage-fetch.sh into ~/.claude, writes the installed version next to them and wires statusLine in settings.json (Claude Code 2.1.323+ has no subagentStatusLine);
 # turns off the footer PR badge in ~/.claude.json, as line 1 of the status line shows the PR.
 set -eu
 
@@ -58,6 +58,11 @@ for f in $FILES; do
   chmod +x "$target"
   say "installed $target"
 done
+
+# the status line draws this on its last line: one line, no new output (the release checklist
+# compares the plain output word for word); scripts/statusline.sh stays the same file as the installed copy
+printf '%s\n' "$version" > "$tmp/statusline-version"
+cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
 
 # the backup is made only when the file changes, so a rerun keeps the one from before the install
 if cmp -s "$tmp/settings.json" "$SETTINGS"; then

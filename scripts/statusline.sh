@@ -1,6 +1,10 @@
 #!/bin/sh
 input=$(cat)
 
+# everything the script prints goes through the filter at the end of the file, which draws the
+# installed version on the last line (a bare group: a pipeline, so no extra process is started for it)
+{
+
 # parse all fields from stdin in one jq call via eval+@sh
 # every field is type-checked before @sh: an array would become several shell words and run as a command;
 # numbers reach awk and $(( )); timestamps are floored and bounded because $(( )) takes only plain integers
@@ -100,7 +104,7 @@ awk_fmt='
 model_str=""
 [ -n "$model" ] && model_str=$(printf "$mag%s\033[0m" "$model")
 [ -n "$effort_val" ] && model_str=$(printf "%s${model_str:+ }$mag%s\033[0m" "$model_str" "$effort_val")
-# session cost: on the 5hour line, else on the used line, else on the session line, else (no context
+# session cost: on the 5hours line, else on the used line, else on the session line, else (no context
 # data) at the end of line 1
 cost_line1=""
 cost_str=$(LC_ALL=C awk -v c="${cost_usd:-0}" -v col="$cyan" 'BEGIN { if (c + 0 > 0) printf "  %s$%.2f\033[0m", col, c }')
@@ -114,8 +118,8 @@ session_ok=""
 case "$session_id" in ''|*[!A-Za-z0-9_-]*) ;; *) session_ok=1 ;; esac
 
 # rate limits belong to the account, not the session: saved whenever the payload has them as
-# "<5hour %> <5hour reset> <week %> <week reset>" ("-" when absent), so a payload without them (the
-# first one after /restart, until an API response) still draws 5hour/week, not the Enterprise lines
+# "<5h %> <5h reset> <week %> <week reset>" ("-" when absent), so a payload without them (the
+# first one after /restart, until an API response) still draws 5hours/week, not the Enterprise lines
 limits_cache="$state_dir/rate-limits"
 if [ -n "$session_pct$weekly_pct" ]; then
   limits_line="${session_pct:--} ${session_reset:--} ${weekly_pct:--} ${weekly_reset:--}"
@@ -999,9 +1003,9 @@ EOF
   elif [ -z "$session_pct" ] && [ -n "$month_start" ] && [ -n "$next_month" ]; then rest_time=$time_str
   else ctx_info="$ctx_info$time_str"
   fi
-  # bar labels: session (the context bar, always drawn and the widest) and 5hour; the width is
+  # bar labels: session (the context bar, always drawn and the widest) and 5hours; the width is
   # the widest label drawn, colon included, so a longer label added later widens every bar line
-  lbl_ctx=session lbl_5h=5hour lbl_week=week
+  lbl_ctx=session lbl_5h=5hours lbl_week=week
   bar_lw=$(( ${#lbl_ctx} + 1 ))
   [ -n "$session_pct" ] && [ $(( ${#lbl_5h} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_5h} + 1 ))
   [ -n "$weekly_pct" ] && [ $(( ${#lbl_week} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_week} + 1 ))
@@ -1014,11 +1018,11 @@ EOF
 $scoped_rows
 EOF
   ctx_bar=$(render_bar "$lbl_ctx" "$used_int")
-  # without a 5hour line the cost goes on the used line, else here
+  # without a 5hours line the cost goes on the used line, else here
   [ -z "$session_pct" ] && { [ -z "$spend_pct" ] || [ -z "$spend_used" ]; } && ctx_info="$ctx_info$cost_str"
   printf "%s%s  %s\n" "$p6" "$ctx_bar" "$ctx_info"
 
-  # line 4: 5hour
+  # line 4: 5hours
   if [ -n "$session_pct" ]; then
     sess_bar=$(render_bar "$lbl_5h" "$session_pct" "$limits_col" "$session_txt")
     if [ -n "$session_reset" ]; then
@@ -1058,7 +1062,7 @@ EOF
 $scoped_rows
 EOF
 
-  # Enterprise: no 5hour/week limits → show the cached monthly spend
+  # Enterprise: no 5hours/week limits → show the cached monthly spend
   if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then
     if [ -n "$spend_pct" ] && [ -n "$spend_used" ]; then
       usage_bar=$(render_bar "used" "$spend_pct" "$spend_col")
@@ -1243,3 +1247,73 @@ case "$start" in
 esac
 
 exit 0
+} | {
+  # The installed version, right-aligned on the last line. install.sh writes the version it prints
+  # to <config dir>/statusline-version (one line); a missing, empty or invalid file draws nothing.
+  # Only builtins run here: the one process is the subshell of the pipeline. LC_ALL=C makes
+  # [A-Za-z] and the length byte-wise whatever the locale of the terminal.
+  LC_ALL=C
+  esc=$'\033' bel=$'\007'
+  ver=""
+  vf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-version"
+  [ -f "$vf" ] && read -r ver 2> /dev/null < "$vf"
+  case "$ver" in ''|*[!A-Za-z0-9._-]*) ver="" ;; esac
+  [ "${#ver}" -gt 60 ] && ver=""
+  last="" n=0
+  # one line is held back: the last one is the line the version goes on
+  while IFS= read -r cur || [ -n "$cur" ]; do
+    [ "$n" -gt 0 ] && printf '%s\n' "$last"
+    last=$cur n=$(( n + 1 ))
+  done
+  if [ "$n" -gt 0 ] && [ -n "$ver" ]; then
+    # a release (v0.0.24, 0.0.24) is drawn small, as install.sh does on a terminal; anything else as it is
+    shown=$ver
+    vv=${ver#v}
+    case "$vv" in
+      ''|*[!0-9.]*|.*|*.|*..*) ;;
+      *)
+        shown=${vv//0/⁰} shown=${shown//1/¹} shown=${shown//2/²} shown=${shown//3/³} shown=${shown//4/⁴}
+        shown=${shown//5/⁵} shown=${shown//6/⁶} shown=${shown//7/⁷} shown=${shown//8/⁸} shown=${shown//9/⁹}
+        shown=${shown//./·}
+        ver=$vv ;;
+    esac
+    # every character of the shown version is one column wide, so its width is that of the source
+    vw=$(( 18 + ${#ver} ))
+    tag="$esc[0;36mclaude-statusline $shown$esc[0m"
+    gap="  "
+    case "$COLUMNS" in
+      ''|*[!0-9]*) ;;
+      *)
+        # Claude Code sets COLUMNS for the command; the docs ask for a line at least four columns narrower
+        # than the terminal, so the version ends at COLUMNS-4
+        cols=$(( 10#${COLUMNS:-0} ))
+        if [ "${#COLUMNS}" -le 6 ] && [ "$cols" -gt 0 ]; then
+          # display width of the last line: no ANSI colors or OSC 8 links, no UTF-8 continuation bytes
+          plain="" rest=$last
+          while :; do
+            case "$rest" in
+              *"$esc"*)
+                plain="$plain${rest%%"$esc"*}" rest=${rest#*"$esc"}
+                case "$rest" in
+                  "["*) rest=${rest#*m} ;;
+                  "]"*) rest=${rest#*"$bel"} ;;
+                esac ;;
+              *) plain="$plain$rest"; break ;;
+            esac
+          done
+          plain=${plain//[$'\200'-$'\277']/}
+          pad=$(( cols - 4 - ${#plain} - vw ))
+          if [ "$pad" -ge 2 ]; then
+            gap="                                                                "
+            while [ "${#gap}" -lt "$pad" ]; do gap="$gap$gap"; done
+            gap=${gap:0:pad}
+          else
+            tag="" gap=""
+          fi
+        fi ;;
+    esac
+    printf '%s%s%s\n' "$last" "$gap" "$tag"
+  elif [ "$n" -gt 0 ]; then
+    printf '%s\n' "$last"
+  fi
+}

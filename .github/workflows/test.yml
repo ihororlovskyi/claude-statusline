@@ -35,6 +35,8 @@ jobs:
           sh install.sh
           grep -q '^# changed$' "$CLAUDE_CONFIG_DIR/statusline.sh.bak"
           cmp scripts/statusline.sh "$CLAUDE_CONFIG_DIR/statusline.sh"
+          # the version the status line draws on its last line: one line, the one install.sh prints
+          [ "$(cat "$CLAUDE_CONFIG_DIR/statusline-version")" = "$(git describe --tags --always --dirty)" ]
           settings="$CLAUDE_CONFIG_DIR/settings.json"
           jq -e '.statusLine.type == "command" and .statusLine.refreshInterval == 60' "$settings"
           jq -e '.prStatusFooterEnabled == false and .numStartups == 1' "$CLAUDE_CONFIG_DIR/.claude.json"

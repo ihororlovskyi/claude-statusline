@@ -1,0 +1,5 @@
+{"type":"user","message":{"role":"user","content":"x"},"promptId":"p1"}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"@tmp@/sib/bin/python3 /tmp/x.py"}}]}}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"env -u GEM_HOME RUBY=@tmp@/other/opt/ruby python3 -m unittest /tmp/t.py"}}]}}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"LC_ALL=C FOO=@tmp@/app/x cp /tmp/a @tmp@/plain/f"}}]}}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"cp /tmp/a @tmp@/extra/f"}}]}}

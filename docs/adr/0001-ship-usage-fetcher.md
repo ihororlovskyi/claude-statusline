@@ -1,6 +1,6 @@
 # Ship the usage fetcher with the status line
 
-Status: proposed
+Status: accepted
 Recorded date: 2026-12-01
 
 Context: the `used:` line of Enterprise/Team accounts reads `~/.claude/usage-cache.json`.
@@ -31,6 +31,9 @@ Alternatives:
 3. Read the token for a custom `CLAUDE_CONFIG_DIR` too: its keychain entry has a suffix the
    script cannot derive, and the default entry may belong to another account. Left out.
 
-Approval: pending. The owner asked to implement the request
-`20261201-0059-claude-statusline-used-line-protection` on 2026-12-01; explicit approval of
-this decision is not recorded yet.
+Approval: the repository owner (ihororlovskyi) approved this decision on 2026-12-01, in the
+Claude Code session that implemented the request
+`20261201-0059-claude-statusline-used-line-protection`, answering the direct question about
+this record after the merged script had run on an Enterprise account the same day (result
+`ok`). The approval is also noted in the status line of that request in the
+`skl-x-aiassist` workspace.

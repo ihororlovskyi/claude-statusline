@@ -13,7 +13,7 @@ would hit the same, and a fix made on one machine reaches nobody else.
 Decision: `scripts/usage-fetch.sh` is part of the repository and `install.sh` installs it
 next to `statusline.sh`. On macOS it reads the Claude Code OAuth token from the login
 keychain and asks `api.anthropic.com/api/oauth/usage`. The token goes to `curl` on stdin,
-only the `spend` part of the answer (and, since December 2026, the model-scoped weekly limits: `display_name`, `percent`, `resets_at`) is cached, and every attempt records its time and
+only the `spend` part of the answer is cached, and every attempt records its time and
 result in `statusline-state/usage-fetch`.
 
 Reason: one maintained copy means an endpoint change is fixed once and ships with the next

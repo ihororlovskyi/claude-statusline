@@ -1,0 +1,1 @@
+{"timestamp":@ts@,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"limit":null,"percent":null},"limits":[{"display_name":"Claude Opus","percent":62,"resets_at":"2026-10-24T05:59:59.533206+00:00"},{"display_name":"Fable","percent":34,"resets_at":"2026-10-24T05:59:59.533206+00:00"}]}}

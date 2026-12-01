@@ -912,27 +912,36 @@ if [ -n "$used" ]; then
     fi
   fi
 
-  # Enterprise: no 5hour/week limits, so the spend comes from the cache usage-fetch.sh writes
-  spend_used="" spend_limit="" spend_pct="" spend_col="" spend_old=""
-  if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then
-    cache_file="$claude_dir/usage-cache.json"
-    fetch_script="$claude_dir/usage-fetch.sh"
-
-    # Refresh cache if absent or >5 min stale (background, non-blocking; the fetcher spaces out
-    # its own attempts)
-    cache_age=999999 cache_ts=0
-    if [ -f "$cache_file" ]; then
+  # The cache usage-fetch.sh writes: the spend of the Enterprise used line, the model-scoped weekly
+  # limits (Fable, ...) of the lines under week. It is refreshed for every account, in the
+  # background when absent or older than 5 minutes (the fetcher spaces out its own attempts)
+  spend_used="" spend_limit="" spend_pct="" spend_col="" spend_old="" scoped_rows="" scoped_old=""
+  ent=""
+  [ -z "$session_pct" ] && [ -z "$weekly_pct" ] && ent=1
+  cache_file="$claude_dir/usage-cache.json"
+  fetch_script="$claude_dir/usage-fetch.sh"
+  cache_age=999999 cache_ts=0 cache_line=""
+  if [ -f "$cache_file" ]; then
+    if [ -n "$ent" ]; then
       cache_ts=$(jq -r '.timestamp | if type == "number" and . >= 0 and . < 1e15 then floor else 0 end' "$cache_file" 2>/dev/null)
-      [ "${cache_ts:-0}" -gt 0 ] 2>/dev/null && cache_age=$(( now - cache_ts / 1000 )) || cache_ts=0
+    else
+      # no jq unless the cache holds limits: the fetcher writes one line, the timestamp first
+      read -r cache_line < "$cache_file" 2>/dev/null
+      cache_ts=${cache_line#'{"timestamp":'}
+      [ "$cache_ts" = "$cache_line" ] && cache_ts=0 || cache_ts=${cache_ts%%[!0-9]*}
+      case "$cache_ts" in ''|?????????????????*) cache_ts=0 ;; esac
     fi
-    [ "$cache_age" -gt 300 ] && [ -f "$fetch_script" ] &&
-      ( sh "$fetch_script" ) < /dev/null > /dev/null 2>&1 &
+    [ "${cache_ts:-0}" -gt 0 ] 2>/dev/null && cache_age=$(( now - cache_ts / 1000 )) || cache_ts=0
+  fi
+  [ "$cache_age" -gt 300 ] && [ -f "$fetch_script" ] &&
+    ( sh "$fetch_script" ) < /dev/null > /dev/null 2>&1 &
 
-    # Parse cache via jq+awk. A cache older than a day is drawn with a gray percentage and its
-    # age, as the values may be stale: a line that vanished hid a broken fetcher for 17 days.
-    # A cache without a valid timestamp has an unknown age and is not drawn
-    if [ "$cache_ts" -gt 0 ]; then
-      [ "$cache_age" -ge 86400 ] && spend_col=90 spend_old=$(printf "  $gray%dd old\033[0m" "$(( cache_age / 86400 ))")
+  # A cache older than a day is drawn with a gray percentage and its age, as the values may be
+  # stale: a line that vanished hid a broken fetcher for 17 days. A cache without a valid
+  # timestamp has an unknown age and is not drawn
+  if [ "$cache_ts" -gt 0 ]; then
+    [ "$cache_age" -ge 86400 ] && spend_col=90 spend_old=$(printf "  $gray%dd old\033[0m" "$(( cache_age / 86400 ))")
+    if [ -n "$ent" ]; then
       read -r spend_used spend_limit spend_pct <<EOF
 $(jq -r '[.data.spend.used.amount_minor // 0, .data.spend.used.exponent // 2, .data.spend.limit.amount_minor // 0, .data.spend.limit.exponent // 2, .data.spend.percent // 0] | @tsv' "$cache_file" 2>/dev/null | LC_ALL=C awk -F'\t' '{
   used_m=$1+0; used_e=$2+0; lim_m=$3+0; lim_e=$4+0; pct=$5+0
@@ -940,8 +949,20 @@ $(jq -r '[.data.spend.used.amount_minor // 0, .data.spend.used.exponent // 2, .d
   if (lim_m > 0) printf "%.2f %.0f %d\n", used_m/10^used_e, lim_m/10^lim_e, pct
 }')
 EOF
+    else
+      # one row per limit: "<label> <percent> <reset epoch or ->"; a name outside [a-z0-9 ._-]
+      # or over 12 characters, or a percent that is no number, skips the entry (\A \z: $ also
+      # matches before a trailing newline). resets_at is ISO 8601; only UTC offsets are read
+      case "$cache_line" in
+        *'"limits"'*)
+          scoped_rows=$(jq -r '(.data.limits | arrays)[] | objects |
+            (.display_name | strings | ascii_downcase | select(test("\\A[a-z0-9 ._-]{1,12}\\z"))) as $n |
+            (.percent | numbers | round | if . < 0 then 0 elif . > 100 then 100 else . end) as $p |
+            ((.resets_at | strings | sub("\\.[0-9]+"; "") | sub("(\\+00:?00|-00:?00)\\z"; "Z") | fromdateiso8601? | floor) // "-") as $r |
+            [$n, $p, $r] | @tsv' "$cache_file" 2>/dev/null) ;;
+      esac
+      [ "$cache_age" -ge 86400 ] && scoped_old=$(printf "  $gray%dd old\033[0m" "$(( cache_age / 86400 ))")
     fi
-
   fi
 
   # line 3: session bar + exact tokens / window size + growth since the previous prompt (one awk call)
@@ -984,6 +1005,14 @@ EOF
   bar_lw=$(( ${#lbl_ctx} + 1 ))
   [ -n "$session_pct" ] && [ $(( ${#lbl_5h} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_5h} + 1 ))
   [ -n "$weekly_pct" ] && [ $(( ${#lbl_week} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_week} + 1 ))
+  # model-scoped weekly limits (Fable, ...) go under week, so only with a week line
+  [ -z "$weekly_pct" ] && scoped_rows=""
+  tab=$(printf '\t')
+  while IFS="$tab" read -r sc_n sc_p sc_r; do
+    [ -n "$sc_n" ] && [ $(( ${#sc_n} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#sc_n} + 1 ))
+  done <<EOF
+$scoped_rows
+EOF
   ctx_bar=$(render_bar "$lbl_ctx" "$used_int")
   # without a 5hour line the cost goes on the used line, else here
   [ -z "$session_pct" ] && { [ -z "$spend_pct" ] || [ -z "$spend_used" ]; } && ctx_info="$ctx_info$cost_str"
@@ -1008,6 +1037,26 @@ EOF
       printf "%s%s%s\n" "$p6" "$week_bar" "$week_time"
     fi
   fi
+
+  # one line per cached model-scoped weekly limit, as the week line; a window whose reset has
+  # passed has an unknown usage (empty bar, "--%"); a cache older than a day is gray and aged
+  while IFS="$tab" read -r sc_n sc_p sc_r; do
+    [ -n "$sc_n" ] || continue
+    sc_col="" sc_txt=""
+    [ -n "$scoped_old" ] && sc_col=90
+    case "$sc_r" in
+      ''|-|*[!0-9]*) sc_r="" ;;
+      *) [ "$sc_r" -le "$now" ] && sc_p=0 sc_txt=-- sc_col=90 sc_r="" ;;
+    esac
+    sc_bar=$(render_bar "$sc_n" "$sc_p" "$sc_col" "$sc_txt")
+    if [ -n "$sc_r" ]; then
+      printf "%s%s  $gray%s  %s\033[0m%s\n" "$p6" "$sc_bar" "$(fmt_reset_at "$sc_r")" "$(fmt_eta_dhm $(( sc_r - now )))" "$scoped_old"
+    else
+      printf "%s%s%s\n" "$p6" "$sc_bar" "$scoped_old"
+    fi
+  done <<EOF
+$scoped_rows
+EOF
 
   # Enterprise: no 5hour/week limits → show the cached monthly spend
   if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then

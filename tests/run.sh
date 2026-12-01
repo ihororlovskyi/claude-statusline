@@ -19,6 +19,9 @@ cd "$(dirname "$0")" || exit 1
 # fixed timezone for reset times; no global or system git config (status.showUntrackedFiles=no
 # would hide the dirty mark of the scratch repo)
 export TZ=UTC GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# the width of the developer's terminal must not reach the cases: only cases/<name>.columns sets it
+unset COLUMNS
+esc=$(printf '\033')
 
 # the cache must be fresh and the repo has an absolute path, so both are built per run;
 # physical, as git prints repo roots with symlinks resolved (/var -> /private/var on macOS)
@@ -185,9 +188,16 @@ for f in cases/*.json; do
   if [ -f "cases/$name.limits" ]; then
     mkdir -p "$config/statusline-state" && cp "cases/$name.limits" "$limits" || exit 1
   fi
-  # the rest: bar measures today's date against the billing month
-  actual=$(printf '%s' "$payload" | CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" FAKE_NOW=1792497600 "$shell" "../scripts/$script" |
-    sed -E 's/(rest:).*/\1 <date-dependent>/')
+  # cases/<name>.version is the content of the statusline-version file (the version install.sh
+  # wrote), cases/<name>.columns the COLUMNS Claude Code sets; neither file: no version, no COLUMNS
+  rm -f "$config/statusline-version"
+  [ -f "cases/$name.version" ] && cp "cases/$name.version" "$config/statusline-version"
+  cols=""
+  [ -f "cases/$name.columns" ] && cols=$(cat "cases/$name.columns")
+  # the rest: bar measures today's date against the billing month, so its text and the padding that
+  # right-aligns the version are masked; the version itself (name, color, digits) stays in the snapshot
+  actual=$(printf '%s' "$payload" | env ${cols:+COLUMNS="$cols"} CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" FAKE_NOW=1792497600 "$shell" "../scripts/$script" |
+    sed -E -e "s/(rest:).*($esc\\[0;36mclaude-statusline.*)/\\1 <date-dependent> \\2/" -e t -e 's/(rest:).*/\1 <date-dependent>/')
   case "$name" in
     limits-*) actual=$(printf '%s\nrate-limits: %s' "$actual" "$(cat "$limits" 2>/dev/null || echo none)") ;;
   esac
@@ -273,4 +283,19 @@ check usage-fetch-limits-none "$(cat "$fc") $(cat "$fs")" '{"timestamp":17925046
 mkdir "$tmp/fetch-custom" && fetch 0 200 "$good" "$tmp/fetch-custom"
 check usage-fetch-custom-dir "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$tmp/fetch-custom/statusline-state/usage-fetch" 2>&1) $(ls "$tmp/fetch-custom" | tr '\n' ' ')" \
   ' 1792497600 custom-config-dir statusline-state '
+# install.sh writes the version the status line draws on its last line (a clone: git describe), and
+# prints no line for the file; a status line run with that file draws it
+ic="$tmp/install-config"
+mkdir "$ic" || exit 1
+want=$(git -C .. describe --tags --always --dirty 2> /dev/null || echo "local clone")
+inst_out=$(CLAUDE_CONFIG_DIR="$ic" sh ../install.sh 2> /dev/null)
+check install-version-file "$(cat "$ic/statusline-version" 2>&1)" "$want"
+check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "4 0"
+drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/statusline.sh" 2> /dev/null |
+  tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'claude-statusline .*')
+case "$want" in
+  *" "*) check install-version-drawn "$drawn" "" ;;
+  *[!v0-9.]*) check install-version-drawn "$drawn" "claude-statusline $want" ;;
+  *) check install-version-drawn "${drawn%% *}" "claude-statusline" ;;
+esac
 exit $fail

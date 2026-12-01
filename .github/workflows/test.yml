@@ -12,6 +12,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash tests/run.sh
+      # an accepted ADR keeps its text: a PR changes only its Status line or adds lines
+      - name: accepted ADRs keep their text
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          sh tests/adr-check.sh FETCH_HEAD
       # twice over a changed script: the second run must back it up; a space in the dir
       # checks that the commands written to settings.json still run; the first run has no
       # .claude.json to change, the second turns off the footer PR badge and keeps other keys;

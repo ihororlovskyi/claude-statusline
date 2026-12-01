@@ -83,6 +83,8 @@ Run the snapshot tests: `PATH="/bin:$PATH" bash tests/run.sh` (the installed scr
 
 After an intended output change, regenerate the snapshots with `bash tests/run.sh --update` and review `git diff tests/expected` before committing. Add a case for every new branch of the output.
 
+`sh tests/adr-check.sh` (a step of the `snapshots` job on every PR) fails when the checkout changes a line of an ADR that is `accepted` on `origin/main`, other than its `Status:` line; added lines pass.
+
 After changes in the repo, update the installed copy: `sh install.sh`, only when the user asks: it writes `~/.claude` and overwrites `settings.json.bak` whenever it changes the file. To try the installer, set `CLAUDE_CONFIG_DIR="$(mktemp -d)"` (seed `.claude.json` with `{}` to cover the `prStatusFooterEnabled` step).
 
 To see a real payload, temporarily add `printf '%s' "$input" > /tmp/statusline-payload.json` after `input=$(cat)` in the installed `~/.claude/statusline.sh`, then restore it with `sh install.sh`.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Refreshes ~/.claude/usage-cache.json: the monthly spend behind the used: line of statusline.sh
 # (Enterprise/Team accounts) and the model-scoped weekly limits behind the lines under week
-# (Pro/Max). statusline.sh starts it in the background when the cache is older than 5 minutes.
+# (Pro/Max). statusline.sh starts it in the background when the cache is older than 15 minutes.
 # macOS only: the OAuth token of Claude Code is read from the login keychain.
 # Every attempt leaves "<epoch> <result>" in statusline-state/usage-fetch (ok, http-403, no-token,
 # ...), never the token or the response, so a failure shows without running this by hand.
@@ -26,11 +26,11 @@ finish() {
   exit
 }
 
-# one attempt per 5 minutes, failed ones too: every render of a stale cache starts this script
+# one attempt per 15 minutes, failed ones too: every render of a stale cache starts this script
 last=0
 [ -f "$status" ] && read -r last _ < "$status" 2>/dev/null
 case "$last" in ''|*[!0-9]*|?????????????*) last=0 ;; esac
-[ $(( now - last )) -ge 0 ] && [ $(( now - last )) -lt 300 ] && exit 0
+[ $(( now - last )) -ge 0 ] && [ $(( now - last )) -lt 900 ] && exit 0
 # recorded before the keychain and the network (up to 10 s), so the renders in between start
 # no second fetcher; "started" stays only when the script was killed
 mark started

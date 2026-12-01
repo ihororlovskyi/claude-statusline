@@ -246,30 +246,30 @@ check usage-fetch-cache "$(cat "$fc" 2>&1)" '{"timestamp":1792497600000,"data":{
 check usage-fetch-status "$(cat "$fs" 2>&1)" '1792497600 ok'
 check usage-fetch-in-flight "$(cat "$tmp/curl.seen" 2>&1)" '1792497600 started'
 check usage-fetch-token-on-stdin "$(grep -c SECRET "$tmp/curl.argv") $(cat "$tmp/curl.stdin")" '0 header = "Authorization: Bearer tok-SECRET_1"'
-fetch 100 403 denied
+fetch 800 403 denied
 check usage-fetch-throttled "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$fs")" ' 1792497600 ok'
 before=$(cat "$fc")
-fetch 400 403 '<html>Just a moment...</html>'
+fetch 1000 403 '<html>Just a moment...</html>'
 check usage-fetch-403 "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept) $(ls "$fh/.claude" | tr '\n' ' ')" \
-  '1792498000 http-403 cache-kept statusline-state usage-cache.json '
-fetch 800 200 '{"five_hour":{}}'
-check usage-fetch-no-spend "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept)" '1792498400 bad-response cache-kept'
+  '1792498600 http-403 cache-kept statusline-state usage-cache.json '
+fetch 2000 200 '{"five_hour":{}}'
+check usage-fetch-no-spend "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept)" '1792499600 bad-response cache-kept'
 # model-scoped weekly limits: only kind weekly_scoped with a model name, three fields each, next
 # to the spend; the rest of the entries and of the response is dropped
-fetch 1200 200 '{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[{"kind":"weekly_all","group":"weekly","percent":42,"severity":"normal","resets_at":"2026-10-24T05:59:59.533031+00:00","scope":null,"is_active":false},{"kind":"weekly_scoped","group":"weekly","percent":56,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":1,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":null,"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":2,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":""},"surface":null},"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":2,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":5},"surface":null},"is_active":true},{"kind":"weekly_all","scope":{"model":{"display_name":"Nope"}},"percent":3},{"kind":"weekly_scoped","group":"weekly","percent":7,"severity":"normal","resets_at":"2026-12-06T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":"Sonnet 4.5"},"surface":null},"is_active":true}],"other":"dropped"}'
-check usage-fetch-limits "$(cat "$fc") $(cat "$fs") $(grep -c 'normal\|Nope\|other\|is_active' "$fc")" '{"timestamp":1792498800000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[{"display_name":"Fable","percent":56,"resets_at":"2026-10-24T05:59:59.533206+00:00"},{"display_name":"Sonnet 4.5","percent":7,"resets_at":"2026-12-06T05:59:59.533206+00:00"}]}} 1792498800 ok 0'
+fetch 3000 200 '{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[{"kind":"weekly_all","group":"weekly","percent":42,"severity":"normal","resets_at":"2026-10-24T05:59:59.533031+00:00","scope":null,"is_active":false},{"kind":"weekly_scoped","group":"weekly","percent":56,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":1,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":null,"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":2,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":""},"surface":null},"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":2,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":5},"surface":null},"is_active":true},{"kind":"weekly_all","scope":{"model":{"display_name":"Nope"}},"percent":3},{"kind":"weekly_scoped","group":"weekly","percent":7,"severity":"normal","resets_at":"2026-12-06T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":"Sonnet 4.5"},"surface":null},"is_active":true}],"other":"dropped"}'
+check usage-fetch-limits "$(cat "$fc") $(cat "$fs") $(grep -c 'normal\|Nope\|other\|is_active' "$fc")" '{"timestamp":1792500600000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[{"display_name":"Fable","percent":56,"resets_at":"2026-10-24T05:59:59.533206+00:00"},{"display_name":"Sonnet 4.5","percent":7,"resets_at":"2026-12-06T05:59:59.533206+00:00"}]}} 1792500600 ok 0'
 # "limits" of another shape (not an array, or entries that are no objects) is ignored: the
 # cache is the one of before, spend only
-fetch 1600 200 '{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[1,null,"x",[],{"kind":"weekly_scoped","scope":"s"},{"kind":"weekly_scoped","scope":{"model":null}}]}'
-check usage-fetch-limits-odd "$(cat "$fc") $(cat "$fs")" '{"timestamp":1792499200000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1}}} 1792499200 ok'
-fetch 2000 200 '{"spend":{"percent":1},"limits":"none"}'
-check usage-fetch-limits-string "$(cat "$fc")" '{"timestamp":1792499600000,"data":{"spend":{"percent":1}}}'
+fetch 4000 200 '{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[1,null,"x",[],{"kind":"weekly_scoped","scope":"s"},{"kind":"weekly_scoped","scope":{"model":null}}]}'
+check usage-fetch-limits-odd "$(cat "$fc") $(cat "$fs")" '{"timestamp":1792501600000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1}}} 1792501600 ok'
+fetch 5000 200 '{"spend":{"percent":1},"limits":"none"}'
+check usage-fetch-limits-string "$(cat "$fc")" '{"timestamp":1792502600000,"data":{"spend":{"percent":1}}}'
 # a Pro/Max response has no spend: the limits alone make a cache
-fetch 2400 200 '{"limits":[{"kind":"weekly_scoped","percent":56,"resets_at":"2026-10-24T05:59:59+00:00","scope":{"model":{"display_name":"Fable"}}}]}'
-check usage-fetch-limits-only "$(cat "$fc")" '{"timestamp":1792500000000,"data":{"limits":[{"display_name":"Fable","percent":56,"resets_at":"2026-10-24T05:59:59+00:00"}]}}'
+fetch 6000 200 '{"limits":[{"kind":"weekly_scoped","percent":56,"resets_at":"2026-10-24T05:59:59+00:00","scope":{"model":{"display_name":"Fable"}}}]}'
+check usage-fetch-limits-only "$(cat "$fc")" '{"timestamp":1792503600000,"data":{"limits":[{"display_name":"Fable","percent":56,"resets_at":"2026-10-24T05:59:59+00:00"}]}}'
 # a limits array without a model-scoped one empties the cached ones (the model line goes away)
-fetch 2800 200 '{"limits":[{"kind":"weekly_all","percent":42,"scope":null}]}'
-check usage-fetch-limits-none "$(cat "$fc") $(cat "$fs")" '{"timestamp":1792500400000,"data":{}} 1792500400 ok'
+fetch 7000 200 '{"limits":[{"kind":"weekly_all","percent":42,"scope":null}]}'
+check usage-fetch-limits-none "$(cat "$fc") $(cat "$fs")" '{"timestamp":1792504600000,"data":{}} 1792504600 ok'
 mkdir "$tmp/fetch-custom" && fetch 0 200 "$good" "$tmp/fetch-custom"
 check usage-fetch-custom-dir "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$tmp/fetch-custom/statusline-state/usage-fetch" 2>&1) $(ls "$tmp/fetch-custom" | tr '\n' ' ')" \
   ' 1792497600 custom-config-dir statusline-state '

@@ -96,3 +96,4 @@ To check the panel live, run several background test agents: `test-haiku`, `test
 ## ADR
 
 1. Before an architectural change, read relevant current decisions (`docs/adr`), the [ADR policy](docs/adr-adoption/policy.md), and [template](docs/adr-adoption/templates/adr.md); show conflicts to the owner and record important approved choices under that policy.
+2. An `accepted` record keeps its text: only its status line and links change. A changed or wider decision is a new record, `proposed` until the owner approves it. Say so in the brief of a subagent whose task touches what a record covers, and read `git diff origin/main -- docs/adr` before a merge (a subagent reworded ADR 0001 in #61, December 2026).

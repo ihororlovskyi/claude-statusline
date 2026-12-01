@@ -103,7 +103,7 @@ On macOS a monthly spend bar is added above `rest`. The installed `~/.claude/usa
 
 A cache older than 24 hours is still drawn, with a gray percentage and its age (`used:██░░░░░░░░ 25%  $123.45/$500  3d old`): the fetcher has stopped working. `~/.claude/statusline-state/usage-fetch` holds the time and result of its last attempt (`ok`, `http-403`, `no-token`, `bad-response`, `curl-error`, `missing-tool`, `custom-config-dir`; `started` while an attempt runs). With a custom `CLAUDE_CONFIG_DIR` the fetcher does nothing: that account's keychain entry has another name. An older `~/.claude/usage-fetch.js` is no longer run and can be deleted.
 
-Cache shape: `{"timestamp": <ms>, "data": {"spend": {"used": {"amount_minor", "exponent"}, "limit": {"amount_minor", "exponent"}, "percent"}, "limits": [{"display_name", "percent", "resets_at"}]}}` (`limits` only when the response has model-scoped ones, `spend` only when it has a spend object); one without a valid `timestamp` or without a spend limit is not drawn.
+Cache shape: `{"timestamp": <ms>, "data": {"spend": {"used": {"amount_minor", "exponent"}, "limit": {"amount_minor", "exponent"}, "percent"}, "limits": [{"display_name", "percent", "resets_at"}]}}` (`limits` only when the response has model-scoped ones, `spend` only when it has a spend object; a response with a `limits` array and no such limit empties the cached ones); one without a valid `timestamp` or without a spend limit is not drawn.
 
 **Agent panel** (`subagentStatusLine`, `scripts/subagent-statusline.sh`)
 

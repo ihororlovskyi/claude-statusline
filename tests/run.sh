@@ -267,10 +267,9 @@ check usage-fetch-limits-string "$(cat "$fc")" '{"timestamp":1792499600000,"data
 # a Pro/Max response has no spend: the limits alone make a cache
 fetch 2400 200 '{"limits":[{"kind":"weekly_scoped","percent":56,"resets_at":"2026-10-24T05:59:59+00:00","scope":{"model":{"display_name":"Fable"}}}]}'
 check usage-fetch-limits-only "$(cat "$fc")" '{"timestamp":1792500000000,"data":{"limits":[{"display_name":"Fable","percent":56,"resets_at":"2026-10-24T05:59:59+00:00"}]}}'
-# neither spend nor a model-scoped limit: bad-response, cache kept
-before=$(cat "$fc")
+# a limits array without a model-scoped one empties the cached ones (the model line goes away)
 fetch 2800 200 '{"limits":[{"kind":"weekly_all","percent":42,"scope":null}]}'
-check usage-fetch-limits-none "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept)" '1792500400 bad-response cache-kept'
+check usage-fetch-limits-none "$(cat "$fc") $(cat "$fs")" '{"timestamp":1792500400000,"data":{}} 1792500400 ok'
 mkdir "$tmp/fetch-custom" && fetch 0 200 "$good" "$tmp/fetch-custom"
 check usage-fetch-custom-dir "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$tmp/fetch-custom/statusline-state/usage-fetch" 2>&1) $(ls "$tmp/fetch-custom" | tr '\n' ' ')" \
   ' 1792497600 custom-config-dir statusline-state '

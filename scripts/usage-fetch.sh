@@ -1,7 +1,7 @@
 #!/bin/sh
-# Refreshes ~/.claude/usage-cache.json, the monthly spend behind the used: line of statusline.sh
-# (Enterprise/Team accounts). statusline.sh starts it in the background when the cache is older
-# than 5 minutes. macOS only: the OAuth token of Claude Code is read from the login keychain.
+# Refreshes ~/.claude/usage-cache.json: the monthly spend behind the used: line of statusline.sh
+# (Enterprise/Team accounts) and the model-scoped weekly limits behind the lines under week
+# (Pro/Max). statusline.sh starts it in the background when the cache is older than 5 minutes. macOS only: the OAuth token of Claude Code is read from the login keychain.
 # Every attempt leaves "<epoch> <result>" in statusline-state/usage-fetch (ok, http-403, no-token,
 # ...), never the token or the response, so a failure shows without running this by hand.
 claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -53,7 +53,15 @@ code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
     https://api.anthropic.com/api/oauth/usage 2>/dev/null)
 case "$code" in 200) ;; [0-9][0-9][0-9]) finish "http-$code" ;; *) finish curl-error ;; esac
 
-# only the spend is kept; a response without it leaves the old cache in place
-jq -c --argjson now "$now" 'select(.spend | type == "object") | {timestamp: ($now * 1000), data: {spend}}' \
+# only the spend and the model-scoped weekly limits (display_name, percent, resets_at) are kept;
+# a response with neither leaves the old cache in place. Without a "limits" array, or with other
+# shapes in it, the cache is the one of before: {"timestamp", "data": {"spend"}}
+jq -c --argjson now "$now" '
+  (.spend | type == "object") as $s |
+  [(.limits | arrays)[] | objects | select(.kind == "weekly_scoped") |
+    (.scope | objects | .model | objects | .display_name | strings | select(length > 0)) as $n |
+    {display_name: $n, percent, resets_at}] as $l |
+  select($s or ($l | length > 0)) |
+  {timestamp: ($now * 1000), data: ((if $s then {spend} else {} end) + (if ($l | length) > 0 then {limits: $l} else {} end))}' \
   "$tmp" > "$tmp.json" 2>/dev/null && [ -s "$tmp.json" ] && mv -f "$tmp.json" "$cache" || finish bad-response
 finish ok

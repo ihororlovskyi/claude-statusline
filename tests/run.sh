@@ -112,6 +112,11 @@ printf '{"timestamp":%s000,"data":{"spend":{"used":{"amount_minor":0,"exponent":
   "$(date +%s)" > "$tmp/nolimit-config/usage-cache.json"
 # the stale cache makes the status line start the fetcher: a stub that leaves a marker
 printf '#!/bin/sh\ntouch "$CLAUDE_CONFIG_DIR/fetch-ran"\n' > "$tmp/stale-config/usage-fetch.sh" || exit 1
+# fable-* cases (Pro/Max, model-scoped weekly limits): the cache of cases/<name>.cache, where @ts@
+# is a minute before the fixed now and @old@ three days; its own fetcher stub adds a line to
+# fetch-runs, so the cases that must (no cache, a stale one) and must not start it are told apart
+mkdir "$tmp/fable-config" || exit 1
+printf '#!/bin/sh\necho run >> "$CLAUDE_CONFIG_DIR/fetch-runs"\n' > "$tmp/fable-config/usage-fetch.sh" || exit 1
 
 update=""
 [ "$1" = "--update" ] && update=1
@@ -130,6 +135,10 @@ for f in cases/*.json; do
     stale-*) config="$tmp/stale-config" ;;
     notime-*) config="$tmp/notime-config" ;;
     nolimit-*) config="$tmp/nolimit-config" ;;
+    fable-*) config="$tmp/fable-config"
+      rm -f "$config/usage-cache.json"
+      [ -f "cases/$name.cache" ] && sed -e "s#@ts@#$(( 1792497600 * 1000 - 60000 ))#" \
+        -e "s#@old@#$(( (1792497600 - 3 * 86400) * 1000 ))#" "cases/$name.cache" > "$config/usage-cache.json" ;;
     mem-*) config="$tmp/mem-config" home="$tmp/home" lc=en_US.UTF-8 ;;
   esac
   # jq --arg keeps the substituted path valid JSON whatever characters $TMPDIR has
@@ -199,6 +208,15 @@ done
 i=0; while [ ! -e "$tmp/stale-config/fetch-ran" ] && [ $i -lt 20 ]; do sleep 0.1; i=$(( i + 1 )); done
 if [ -e "$tmp/stale-config/fetch-ran" ]; then echo "ok      usage-fetch-started"; else echo "FAIL    usage-fetch-started"; fail=1; fi
 
+# the fable-* cases without a cache (fable-nocache) and with a stale one (fable-stale) started the
+# fetcher of a Pro/Max account; the ones with a fresh cache did not
+i=0; while [ "$(cat "$tmp/fable-config/fetch-runs" 2>/dev/null | wc -l | tr -d ' ')" -lt 2 ] && [ $i -lt 20 ]; do sleep 0.1; i=$(( i + 1 )); done
+sleep 0.3
+check() {
+  if [ "$2" = "$3" ]; then echo "ok      $1"; else echo "FAIL    $1"; printf '  got:  %s\n  want: %s\n' "$2" "$3"; fail=1; fi
+}
+check usage-fetch-started-max "$(cat "$tmp/fable-config/fetch-runs" 2>/dev/null | wc -l | tr -d ' ')" 2
+
 # usage-fetch.sh against security and curl stubs: no keychain and no network. The curl stub
 # records its arguments, stdin and the attempt record it runs under, writes $CURL_BODY to the -o
 # file and prints $CURL_CODE
@@ -223,9 +241,6 @@ fetch() {
   env -u CLAUDE_CONFIG_DIR ${4:+CLAUDE_CONFIG_DIR="$4"} HOME="$fh" PATH="$fb:$PATH" FAKE_NOW=$(( 1792497600 + $1 )) \
     CURL_LOG="$tmp/curl" CURL_CODE="$2" CURL_BODY="$3" sh ../scripts/usage-fetch.sh
 }
-check() {
-  if [ "$2" = "$3" ]; then echo "ok      $1"; else echo "FAIL    $1"; printf '  got:  %s\n  want: %s\n' "$2" "$3"; fail=1; fi
-}
 fetch 0 200 "$good"
 check usage-fetch-cache "$(cat "$fc" 2>&1)" '{"timestamp":1792497600000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1}}}'
 check usage-fetch-status "$(cat "$fs" 2>&1)" '1792497600 ok'
@@ -239,6 +254,23 @@ check usage-fetch-403 "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cac
   '1792498000 http-403 cache-kept statusline-state usage-cache.json '
 fetch 800 200 '{"five_hour":{}}'
 check usage-fetch-no-spend "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept)" '1792498400 bad-response cache-kept'
+# model-scoped weekly limits: only kind weekly_scoped with a model name, three fields each, next
+# to the spend; the rest of the entries and of the response is dropped
+fetch 1200 200 '{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[{"kind":"weekly_all","group":"weekly","percent":42,"severity":"normal","resets_at":"2026-10-24T05:59:59.533031+00:00","scope":null,"is_active":false},{"kind":"weekly_scoped","group":"weekly","percent":56,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":1,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":null,"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":2,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":""},"surface":null},"is_active":true},{"kind":"weekly_scoped","group":"weekly","percent":2,"severity":"normal","resets_at":"2026-10-24T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":5},"surface":null},"is_active":true},{"kind":"weekly_all","scope":{"model":{"display_name":"Nope"}},"percent":3},{"kind":"weekly_scoped","group":"weekly","percent":7,"severity":"normal","resets_at":"2026-12-06T05:59:59.533206+00:00","scope":{"model":{"id":null,"display_name":"Sonnet 4.5"},"surface":null},"is_active":true}],"other":"dropped"}'
+check usage-fetch-limits "$(cat "$fc") $(cat "$fs") $(grep -c 'normal\|Nope\|other\|is_active' "$fc")" '{"timestamp":1792498800000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[{"display_name":"Fable","percent":56,"resets_at":"2026-10-24T05:59:59.533206+00:00"},{"display_name":"Sonnet 4.5","percent":7,"resets_at":"2026-12-06T05:59:59.533206+00:00"}]}} 1792498800 ok 0'
+# "limits" of another shape (not an array, or entries that are no objects) is ignored: the
+# cache is the one of before, spend only
+fetch 1600 200 '{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1},"limits":[1,null,"x",[],{"kind":"weekly_scoped","scope":"s"},{"kind":"weekly_scoped","scope":{"model":null}}]}'
+check usage-fetch-limits-odd "$(cat "$fc") $(cat "$fs")" '{"timestamp":1792499200000,"data":{"spend":{"used":{"amount_minor":100,"exponent":2},"percent":1}}} 1792499200 ok'
+fetch 2000 200 '{"spend":{"percent":1},"limits":"none"}'
+check usage-fetch-limits-string "$(cat "$fc")" '{"timestamp":1792499600000,"data":{"spend":{"percent":1}}}'
+# a Pro/Max response has no spend: the limits alone make a cache
+fetch 2400 200 '{"limits":[{"kind":"weekly_scoped","percent":56,"resets_at":"2026-10-24T05:59:59+00:00","scope":{"model":{"display_name":"Fable"}}}]}'
+check usage-fetch-limits-only "$(cat "$fc")" '{"timestamp":1792500000000,"data":{"limits":[{"display_name":"Fable","percent":56,"resets_at":"2026-10-24T05:59:59+00:00"}]}}'
+# neither spend nor a model-scoped limit: bad-response, cache kept
+before=$(cat "$fc")
+fetch 2800 200 '{"limits":[{"kind":"weekly_all","percent":42,"scope":null}]}'
+check usage-fetch-limits-none "$(cat "$fs") $([ "$(cat "$fc")" = "$before" ] && echo cache-kept)" '1792500400 bad-response cache-kept'
 mkdir "$tmp/fetch-custom" && fetch 0 200 "$good" "$tmp/fetch-custom"
 check usage-fetch-custom-dir "$([ -e "$tmp/curl.argv" ] && echo called) $(cat "$tmp/fetch-custom/statusline-state/usage-fetch" 2>&1) $(ls "$tmp/fetch-custom" | tr '\n' ' ')" \
   ' 1792497600 custom-config-dir statusline-state '

@@ -100,7 +100,7 @@ awk_fmt='
 model_str=""
 [ -n "$model" ] && model_str=$(printf "$mag%s\033[0m" "$model")
 [ -n "$effort_val" ] && model_str=$(printf "%s${model_str:+ }$mag%s\033[0m" "$model_str" "$effort_val")
-# session cost: on the 5hour line, else on the used line, else on the session line, else (no context
+# session cost: on the 5hours line, else on the used line, else on the session line, else (no context
 # data) at the end of line 1
 cost_line1=""
 cost_str=$(LC_ALL=C awk -v c="${cost_usd:-0}" -v col="$cyan" 'BEGIN { if (c + 0 > 0) printf "  %s$%.2f\033[0m", col, c }')
@@ -114,8 +114,8 @@ session_ok=""
 case "$session_id" in ''|*[!A-Za-z0-9_-]*) ;; *) session_ok=1 ;; esac
 
 # rate limits belong to the account, not the session: saved whenever the payload has them as
-# "<5hour %> <5hour reset> <week %> <week reset>" ("-" when absent), so a payload without them (the
-# first one after /restart, until an API response) still draws 5hour/week, not the Enterprise lines
+# "<5h %> <5h reset> <week %> <week reset>" ("-" when absent), so a payload without them (the
+# first one after /restart, until an API response) still draws 5hours/week, not the Enterprise lines
 limits_cache="$state_dir/rate-limits"
 if [ -n "$session_pct$weekly_pct" ]; then
   limits_line="${session_pct:--} ${session_reset:--} ${weekly_pct:--} ${weekly_reset:--}"
@@ -999,9 +999,9 @@ EOF
   elif [ -z "$session_pct" ] && [ -n "$month_start" ] && [ -n "$next_month" ]; then rest_time=$time_str
   else ctx_info="$ctx_info$time_str"
   fi
-  # bar labels: session (the context bar, always drawn and the widest) and 5hour; the width is
+  # bar labels: session (the context bar, always drawn and the widest) and 5hours; the width is
   # the widest label drawn, colon included, so a longer label added later widens every bar line
-  lbl_ctx=session lbl_5h=5hour lbl_week=week
+  lbl_ctx=session lbl_5h=5hours lbl_week=week
   bar_lw=$(( ${#lbl_ctx} + 1 ))
   [ -n "$session_pct" ] && [ $(( ${#lbl_5h} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_5h} + 1 ))
   [ -n "$weekly_pct" ] && [ $(( ${#lbl_week} + 1 )) -gt "$bar_lw" ] && bar_lw=$(( ${#lbl_week} + 1 ))
@@ -1014,11 +1014,11 @@ EOF
 $scoped_rows
 EOF
   ctx_bar=$(render_bar "$lbl_ctx" "$used_int")
-  # without a 5hour line the cost goes on the used line, else here
+  # without a 5hours line the cost goes on the used line, else here
   [ -z "$session_pct" ] && { [ -z "$spend_pct" ] || [ -z "$spend_used" ]; } && ctx_info="$ctx_info$cost_str"
   printf "%s%s  %s\n" "$p6" "$ctx_bar" "$ctx_info"
 
-  # line 4: 5hour
+  # line 4: 5hours
   if [ -n "$session_pct" ]; then
     sess_bar=$(render_bar "$lbl_5h" "$session_pct" "$limits_col" "$session_txt")
     if [ -n "$session_reset" ]; then
@@ -1058,7 +1058,7 @@ EOF
 $scoped_rows
 EOF
 
-  # Enterprise: no 5hour/week limits → show the cached monthly spend
+  # Enterprise: no 5hours/week limits → show the cached monthly spend
   if [ -z "$session_pct" ] && [ -z "$weekly_pct" ]; then
     if [ -n "$spend_pct" ] && [ -n "$spend_used" ]; then
       usage_bar=$(render_bar "used" "$spend_pct" "$spend_col")

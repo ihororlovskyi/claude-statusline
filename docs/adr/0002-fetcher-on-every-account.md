@@ -13,7 +13,7 @@ limits come from the same OAuth usage endpoint the fetcher already asks (`limits
 Decision: the status line starts the fetcher on every account, Pro/Max included. Next to
 `spend` the cache keeps, for each model-scoped weekly limit, `display_name`, `percent` and
 `resets_at`, and nothing else of the answer. One attempt per 15 minutes, failed ones too
-(5 minutes until v0.0.23).
+(5 minutes through v0.0.22).
 
 Reason: the model lines have no other source, and one fetcher with one cache is simpler to
 keep working than a second script. The accepted trade-off: the keychain token is now read,

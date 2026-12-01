@@ -914,7 +914,7 @@ if [ -n "$used" ]; then
 
   # The cache usage-fetch.sh writes: the spend of the Enterprise used line, the model-scoped weekly
   # limits (Fable, ...) of the lines under week. It is refreshed for every account, in the
-  # background when absent or older than 5 minutes (the fetcher spaces out its own attempts)
+  # background when absent or older than 15 minutes (the fetcher spaces out its own attempts)
   spend_used="" spend_limit="" spend_pct="" spend_col="" spend_old="" scoped_rows="" scoped_old=""
   ent=""
   [ -z "$session_pct" ] && [ -z "$weekly_pct" ] && ent=1
@@ -933,7 +933,7 @@ if [ -n "$used" ]; then
     fi
     [ "${cache_ts:-0}" -gt 0 ] 2>/dev/null && cache_age=$(( now - cache_ts / 1000 )) || cache_ts=0
   fi
-  [ "$cache_age" -gt 300 ] && [ -f "$fetch_script" ] &&
+  [ "$cache_age" -gt 900 ] && [ -f "$fetch_script" ] &&
     ( sh "$fetch_script" ) < /dev/null > /dev/null 2>&1 &
 
   # A cache older than a day is drawn with a gray percentage and its age, as the values may be

@@ -9,6 +9,14 @@ CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
 FILES="statusline.sh usage-fetch.sh"
 
+# gray text, a green "Done" and a cyan name and version on a terminal (NO_COLOR turns it off);
+# logs and CI get plain text
+gray="" cyan="" green="" reset=""
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  gray=$(printf '\033[90m') cyan=$(printf '\033[36m') green=$(printf '\033[32m') reset=$(printf '\033[0m')
+fi
+say() { echo "$gray$*$reset"; }
+
 command -v jq > /dev/null 2>&1 || { echo "error: jq is required (brew install jq)" >&2; exit 1; }
 
 mkdir -p "$CLAUDE_DIR"
@@ -44,20 +52,20 @@ for f in $FILES; do
   target="$CLAUDE_DIR/$f"
   if [ -f "$target" ] && ! cmp -s "$tmp/$f" "$target"; then
     cp "$target" "$target.bak"
-    echo "backed up existing $f -> $target.bak"
+    say "backed up existing $f -> $target.bak"
   fi
   cp "$tmp/$f" "$target"
   chmod +x "$target"
-  echo "installed $target"
+  say "installed $target"
 done
 
 # the backup is made only when the file changes, so a rerun keeps the one from before the install
 if cmp -s "$tmp/settings.json" "$SETTINGS"; then
-  echo "$SETTINGS is already set up"
+  say "$SETTINGS is already set up"
 else
   cp "$SETTINGS" "$SETTINGS.bak"
   mv "$tmp/settings.json" "$SETTINGS"
-  echo "updated $SETTINGS (backup: $SETTINGS.bak)"
+  say "updated $SETTINGS (backup: $SETTINGS.bak)"
 fi
 
 # global config: ~/.claude.json, or .claude.json inside CLAUDE_CONFIG_DIR when it is set;
@@ -70,11 +78,15 @@ elif ! jq -e '.prStatusFooterEnabled == false' "$GLOBAL" > /dev/null 2>&1; then
   cp "$GLOBAL" "$GLOBAL.bak"
   jq '.prStatusFooterEnabled = false' "$GLOBAL" > "$tmp/claude.json"
   mv "$tmp/claude.json" "$GLOBAL"
-  echo "set prStatusFooterEnabled: false in $GLOBAL (backup: $GLOBAL.bak)"
+  say "set prStatusFooterEnabled: false in $GLOBAL (backup: $GLOBAL.bak)"
 else
-  echo "prStatusFooterEnabled is already false in $GLOBAL"
+  say "prStatusFooterEnabled is already false in $GLOBAL"
 fi
-# green only on a terminal, so logs and CI get plain text
-done_word=done
-[ -t 1 ] && done_word=$(printf '\033[0;32mdone\033[0m')
-echo "$done_word - claude-statusline $version installed, restart Claude Code to pick up the status line"
+# on a terminal a release version is drawn small after the name (v0.0.22 as ⁰·⁰·²²); anything
+# else (a branch, a describe of a clone) stays as it is
+shown=$version
+if [ -n "$cyan" ] && printf '%s' "$version" | grep -Eq '^v?[0-9]+(\.[0-9]+)*$'; then
+  shown=$(printf '%s' "${version#v}" | sed -e 's/0/⁰/g' -e 's/1/¹/g' -e 's/2/²/g' -e 's/3/³/g' -e 's/4/⁴/g' \
+    -e 's/5/⁵/g' -e 's/6/⁶/g' -e 's/7/⁷/g' -e 's/8/⁸/g' -e 's/9/⁹/g' -e 's/\./·/g')
+fi
+echo "${green}Done$reset$gray - $reset${cyan}claude-statusline $shown$reset$gray installed, restart Claude Code to pick up the status line$reset"

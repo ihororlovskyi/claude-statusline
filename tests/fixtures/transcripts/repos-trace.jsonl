@@ -1,0 +1,6 @@
+{"type":"user","timestamp":"2026-10-20T11:00:00.000Z","message":{"role":"user","content":"x"},"promptId":"p1"}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"cd @tmp@/sib && touch f"}}]}}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"cd @tmp@/detached && touch f"}}]}}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"cd @tmp@/fetched && touch f"}}]}}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"cd @tmp@/plain && touch f"}}]}}
+{"type":"assistant","cwd":"@tmp@","message":{"content":[{"type":"tool_use","id":"t","name":"Edit","input":{"file_path":"@tmp@/extra/x.md"}}]}}

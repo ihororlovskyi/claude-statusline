@@ -224,8 +224,16 @@ fi
 # "o <offset> <file>" per transcript, up to the end of its last complete line, then "r <root>" per
 # repo in first-edit order. A state of other rules (older versions have no "v" line) is dropped, so
 # the transcripts are read again and roots the old rules got wrong go away
-repos_rules=3
+repos_rules=4
 roots=""
+# roots found through an Edit/Write/NotebookEdit path (state lines "e"); the others come from Bash
+# commands only and get a row when the repo shows a trace of change since the session start
+eroots=""
+# when the session started (its first transcript entry, also after /rewind; a file-history-snapshot
+# comes first, its timestamp nested); also the last line's start
+start=""
+[ -f "$transcript" ] && start=$(grep -m 1 -E '"type":"(user|assistant|system)"' "$transcript" 2>/dev/null |
+  jq -r '.timestamp | strings | sub("\\.[0-9]+"; "") | fromdateiso8601? | floor' 2>/dev/null)
 # literal absolute and ~/ paths in a text, after a space, a quote or =; a path with $, a backtick,
 # a glob or a backslash is built at run time and skipped
 lits_jq='def lits: [scan("(?:^|[\\s\"\\x27=])((?:~/|/)[^\\s\"\\x27;&|()<>{}\\[\\],]*)")] | .[] | .[0] |
@@ -237,6 +245,7 @@ if [ -n "$session_ok" ] && [ -f "$transcript" ]; then
   [ -f "$repos_state" ] && old_state=$(cat "$repos_state" 2>/dev/null)
   [ "${old_state%%"$nl"*}" = "v $repos_rules" ] || old_state=""
   roots=$(printf '%s\n' "$old_state" | sed -n 's/^r //p')
+  eroots=$(printf '%s\n' "$old_state" | sed -n 's/^e //p')
   offsets=""
   for f in "$transcript" "${transcript%.jsonl}"/subagents/agent-*.jsonl; do
     [ -f "$f" ] || continue
@@ -280,6 +289,15 @@ if [ -n "$session_ok" ] && [ -f "$transcript" ]; then
         def unq: sub("^[\"\\x27]"; "") | sub("[\"\\x27]$"; "");
         def abs($cwd): if startswith("~/") then env.HOME + .[1:] elif . == "~" then env.HOME
           elif startswith("/") then . elif $cwd != "" then $cwd + "/" + . else empty end;
+        def lead: "(?:\"[^\"]*\"|\\x27[^\\x27]*\\x27|[^\\s]*)";
+        # the head of a part before its arguments: "env [-u X]...", VAR=value assignments
+        def strip_pre: sub("^env\\s+(?:(?:-u\\s+\\S+|-[A-Za-z]+)\\s+)*"; "") |
+          until(test("^[A-Za-z_][A-Za-z0-9_]*=" + lead + "\\s+") | not;
+                sub("^[A-Za-z_][A-Za-z0-9_]*=" + lead + "\\s+"; ""));
+        # a part without its head and its command word: the path of the command (an interpreter) and
+        # the values of leading assignments are no edits
+        def strip_part: split("\n") as $l |
+          ([$l[0] | strip_pre | sub("^(?:\"[^\"]*\"|\\x27[^\\x27]*\\x27|\\S+)\\s*"; "")] + $l[1:]) | join("\n");
         def word: "(\"[^\"]*\"|\\x27[^\\x27]*\\x27|[^\\s;&|)<>]+)";
         def parts: reduce (split("\n")[]) as $l ({o: [], t: null, i: null};
           if .t != null then .t as $t | .o[.i] += "\n" + $l |
@@ -295,13 +313,13 @@ if [ -n "$session_ok" ] && [ -f "$transcript" ]; then
         .message.content[]? | select(type == "object" and .type == "tool_use") |
         if .name == "Edit" or .name == "Write" or .name == "NotebookEdit" then
           (.input.file_path // .input.notebook_path) | strings |
-          select(startswith("/") and (contains("\n") | not)) | sub("/[^/]*$"; "")
+          select(startswith("/") and (contains("\n") | not)) | sub("/[^/]*$"; "") | "E" + .
         elif .name == "Bash" then
           .input.command | strings | . as $c |
           # per part: its command writes (judged by its first line, not the heredoc body), and
           # its redirect targets, also after a script it runs; -> and => are no redirects
           [$c | parts | .[] | . as $t | split("\n")[0] as $f | {t: $t,
-            s: [$f | scan("^(?:python3?|node|bash|sh|zsh)\\s+(?:-(?![ce]\\s)[A-Za-z]+\\s+)*(\"[^\"]*\"|\\x27[^\\x27]*\\x27|[^-\\s;&|)<>][^\\s;&|)<>]*)") | .[0] |
+            s: [$f | strip_pre | scan("^[\"\\x27]?(?:[^\\s\"\\x27]*/)?(?:python3?|node|bash|sh|zsh)[\"\\x27]?\\s+(?:-(?![ce]\\s)[A-Za-z]+\\s+)*(\"[^\"]*\"|\\x27[^\\x27]*\\x27|[^-\\s;&|)<>][^\\s;&|)<>]*)") | .[0] |
               unq | select(test("[$`*?\\n]") | not) | abs($cwd)],
             c: ($f | test("\\bgit\\s+(-C\\s+\\S+\\s+)?(" + gitw + ")\\b") or
               test("sed\\s+-[a-zA-Z]*i|perl\\s+-[a-zA-Z]*i|\\b(mv|cp|rm|tee|touch|mkdir|patch|python3?|node|npx|bun)\\s|\\bnpm\\s+(?!(view|v|info|show|ls|list|outdated|search|whoami|ping|help|prefix|root|explain|why)\\b)")),
@@ -313,7 +331,7 @@ if [ -n "$session_ok" ] && [ -f "$transcript" ]; then
             else empty end),
            ($p[] | .r[])) |
           unq | select(test("[$`*?\\n]") | not) | abs($cwd)),
-          ($p[] | select(.c and (.s | length) == 0) | .t | lits),
+          ($p[] | select(.c and (.s | length) == 0) | .t | strip_part | lits),
           ($p[] | select(.c) | .s[] | "S" + .)
         else empty end' 2>/dev/null | awk '!seen[$0]++')
       # a script read once, on the render that reaches its entry; at most 256 KB, gone is no error
@@ -325,19 +343,24 @@ if [ -n "$session_ok" ] && [ -f "$transcript" ]; then
         esac
       done | awk '!seen[$0]++')
       while IFS= read -r d; do
+        strong=""
+        case "$d" in (E*) strong=1; d=${d#E} ;; esac
         [ -n "$d" ] || d=/
         # the file may be gone or not created yet: the nearest existing parent
         while [ ! -d "$d" ] && [ "$d" != "/" ]; do d=$(dirname "$d"); done
         # a symlinked path resolves to the physical clone, so both spellings give one root
         root=$(git -C "$d" --no-optional-locks rev-parse --show-toplevel 2>/dev/null) || continue
         case "$nl$roots$nl" in *"$nl$root$nl"*) ;; *) roots="${roots:+$roots$nl}$root" ;; esac
+        if [ -n "$strong" ]; then
+          case "$nl$eroots$nl" in *"$nl$root$nl"*) ;; *) eroots="${eroots:+$eroots$nl}$root" ;; esac
+        fi
       done <<EOF
 $dirs
 EOF
     fi
     offsets="$offsets${nl}o $off $f"
   done
-  new_state=$(printf 'v %s\n%s\n' "$repos_rules" "${offsets#"$nl"}"; [ -n "$roots" ] && printf '%s\n' "$roots" | sed 's/^/r /')
+  new_state=$(printf 'v %s\n%s\n' "$repos_rules" "${offsets#"$nl"}"; [ -n "$roots" ] && printf '%s\n' "$roots" | sed 's/^/r /'; [ -n "$eroots" ] && printf '%s\n' "$eroots" | sed 's/^/e /')
   if [ "$new_state" != "$old_state" ]; then
     { mkdir -p "$state_dir" && printf '%s\n' "$new_state" > "$repos_state.$$" &&
       mv -f "$repos_state.$$" "$repos_state"; } 2>/dev/null || rm -f "$repos_state.$$" 2>/dev/null
@@ -461,6 +484,21 @@ printf "\033[1;32m➜\033[0m  $cyan%s\033[0m%s%s\n" "$dir" "$git_info" "$pr_str"
 # one line per other repo the session edited
 while IFS= read -r root; do
   [ -n "$root" ] && [ "$root" != "$cwd_root" ] && [ -d "$root" ] || continue
+  # git dir and common dir (a linked worktree has its own git dir)
+  gdirs=$(git -C "$root" --no-optional-locks rev-parse --git-dir --git-common-dir 2>/dev/null)
+  gd_a=${gdirs%%"$nl"*} gd_c=${gdirs#*"$nl"}
+  # a root only Bash commands named needs a trace of change since the session start: a reflog
+  # entry of any ref or a FETCH_HEAD newer than it (a pull or fetch counts), or a dirty tree.
+  # Without a start time the row is drawn. Decided at every render: the repo may change later
+  if [ -n "$start" ] && [ -n "$gdirs" ] && case "$nl$eroots$nl" in (*"$nl$root$nl"*) false ;; (*) true ;; esac; then
+    case "$gd_a" in /*) ;; *) gd_a="$root/$gd_a" ;; esac
+    case "$gd_c" in /*) ;; *) gd_c="$root/$gd_c" ;; esac
+    st=$(find "$gd_a/logs" "$gd_c/logs" "$gd_c/FETCH_HEAD" -type f -exec stat -f '%m' {} + 2>/dev/null)
+    case "$st" in [0-9]*) ;; *) st=$(find "$gd_a/logs" "$gd_c/logs" "$gd_c/FETCH_HEAD" -type f -exec stat -c '%Y' {} + 2>/dev/null) ;; esac
+    traced=$(printf '%s\n' "$st" | awk -v s="$start" '$1 ~ /^[0-9]+$/ && $1 > s { print "y"; exit }')
+    [ -n "$traced" ] || traced=$(git -C "$root" --no-optional-locks status --porcelain 2>/dev/null | head -n 1)
+    [ -n "$traced" ] || continue
+  fi
   br=$(git -C "$root" --no-optional-locks symbolic-ref --short HEAD 2>/dev/null)
   label=$br
   [ -n "$label" ] || label=$(git -C "$root" --no-optional-locks rev-parse --short HEAD 2>/dev/null) || continue
@@ -471,7 +509,7 @@ while IFS= read -r root; do
   [ -n "$br" ] && repo_pr=$(pr_cached "$slug" "$br" "$root")
   # a linked worktree has a git dir apart from the common one; its folder name tells it from the main checkout
   wt=""
-  [ "$(git -C "$root" rev-parse --git-dir 2>/dev/null)" != "$(git -C "$root" rev-parse --git-common-dir 2>/dev/null)" ] &&
+  [ "$gd_a" != "$gd_c" ] &&
     wt=$(printf " ${gray}wt:\033[0m$cyan%s\033[0m" "$(basename "$root")")
   printf "${gray}↳\033[0m  $cyan%s\033[0m%s%s%s\n" "$name" "$wt" "$(git_label "$root" "$label")" "$repo_pr"
 done <<EOF
@@ -981,10 +1019,7 @@ fi
 # refreshed the cache of the shared prefix). Synthetic entries (API errors, "No response
 # requested") and sidechain ones made no main request; up to 20 matches are tried.
 # "<epoch> <5|->": 5 when that response wrote the cache with the 5-minute TTL only
-start="" cache_at=""
-# (a file-history-snapshot comes first, its timestamp nested)
-[ -f "$transcript" ] && start=$(grep -m 1 -E '"type":"(user|assistant|system)"' "$transcript" 2>/dev/null |
-  jq -r '.timestamp | strings | sub("\\.[0-9]+"; "") | fromdateiso8601? | floor' 2>/dev/null)
+cache_at=""
 [ -n "$start" ] && cache_at=$($rev "$transcript" 2>/dev/null | grep -m 20 '"type":"assistant"' | jq -nrR '
   first(inputs | fromjson? | select(type == "object" and .type == "assistant" and .isSidechain != true and .message.model != "<synthetic>")) |
   (.timestamp | strings | sub("\\.[0-9]+"; "") | fromdateiso8601? | floor) as $at |

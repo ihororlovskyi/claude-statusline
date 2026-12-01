@@ -37,8 +37,11 @@ plain main -
 extra main git@github-work:acme/extra.git
 wip dev git@github.com:acme/wip.git
 detached main git@github.com:acme/detached.git
+fetched main git@github.com:acme/fetched.git
 REPOS
 touch "$tmp/sib/untracked"
+# a fetch leaves FETCH_HEAD (a trace of change for a repo only Bash commands named)
+touch "$tmp/fetched/.git/FETCH_HEAD"
 # a fixed date and author keep the short hash of the detached HEAD stable
 GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z \
   git -C "$tmp/detached" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init &&

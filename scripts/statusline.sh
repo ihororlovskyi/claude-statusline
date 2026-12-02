@@ -1281,16 +1281,19 @@ exit 0
     last=$cur n=$(( n + 1 ))
   done
   if [ "$n" -gt 0 ] && [ -n "$ver" ]; then
-    # a release (v0.0.24, 0.0.24) is drawn small, as install.sh does on a terminal; anything else as it is
-    shown=$ver
+    # a release (v0.0.24, 0.0.24) is drawn small, as install.sh does on a terminal, keeping a leading v
+    # as small ᵛ; anything else as it is
+    shown=$ver vp=""
     vv=${ver#v}
+    [ "$vv" != "$ver" ] && vp="ᵛ"
     case "$vv" in
       ''|*[!0-9.]*|.*|*.|*..*) ;;
       *)
         shown=${vv//0/⁰} shown=${shown//1/¹} shown=${shown//2/²} shown=${shown//3/³} shown=${shown//4/⁴}
         shown=${shown//5/⁵} shown=${shown//6/⁶} shown=${shown//7/⁷} shown=${shown//8/⁸} shown=${shown//9/⁹}
-        shown=${shown//./·}
-        ver=$vv ;;
+        shown=$vp${shown//./·}
+        # the small v is one column wide too, but its three bytes must not be counted
+        ver=${vp:+v}$vv ;;
     esac
     # every character of the shown version is one column wide, so its width is that of the source
     vw=$(( 18 + ${#ver} ))

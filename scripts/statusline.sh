@@ -132,19 +132,24 @@ if [ -n "$session_pct$weekly_pct" ]; then
   fi
 fi
 
-# owner/repo of the origin remote on GitHub (an ssh alias like github-work counts), else nothing
-gh_slug() {
+# Key of the origin remote, read once: owner/repo on GitHub (an ssh alias like github-work counts),
+# `gl:<host>/<path>` for any other host (a self-hosted GitLab included; an ssh port is dropped, the
+# API is on the web host; the host starts with a letter or digit), else nothing
+remote_slug() {
   git -C "$1" --no-optional-locks remote get-url origin 2>/dev/null | sed -nE \
-    's#^(https://|ssh://)?([^@/]+@)?github(\.com|-[A-Za-z0-9_-]+)[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$#\4/\5#p' |
-    sed 's/\.git$//'
+    -e 's#^(https://|ssh://)?([^@/]+@)?github(\.com|-[A-Za-z0-9_-]+)[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$#\4/\5#p' \
+    -e t -e 's#^(https?|ssh|git)://([^@/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(:[0-9]+)?/([A-Za-z0-9_./-]+)$#gl:\3/\5#p' \
+    -e t -e 's#^([^@/:]+@)?([A-Za-z0-9][A-Za-z0-9.-]*):([A-Za-z0-9_./-]+)$#gl:\2/\3#p' |
+    sed -e 's/\.git$//' -e '/^gl:[^/]*$/d'
 }
 
 # " · PR #N" for a PR number and state; state words follow pr.review_state, plus merged/closed.
 # Colors follow the footer badge: gray "PR", the number yellow while waiting for review.
-# With a URL as the fourth argument "#N" is an OSC 8 hyperlink (a terminal without support drops it)
+# With a URL as the fourth argument "#N" is an OSC 8 hyperlink (a terminal without support drops it);
+# the fifth argument replaces the "#" ("!" for a GitLab MR)
 pr_label() {
   case "$1" in ''|*[!0-9]*) return ;; esac
-  col=33 suffix=""
+  mark=${5:-#} col=33 suffix=""
   case "$2" in
     approved) col=32 ;;
     changes_requested) col=31 ;;
@@ -153,9 +158,9 @@ pr_label() {
     closed) col=90 suffix=" closed" ;;
   esac
   if [ -n "${4:-}" ]; then
-    printf " ${gray}· %s\033[0m \033[0;%sm\033]8;;%s\007#%s\033]8;;\007%s\033[0m" "${3:-PR}" "$col" "$4" "$1" "$suffix"
+    printf " ${gray}· %s\033[0m \033[0;%sm\033]8;;%s\007%s%s\033]8;;\007%s\033[0m" "${3:-PR}" "$col" "$4" "$mark" "$1" "$suffix"
   else
-    printf " ${gray}· %s\033[0m \033[0;%sm#%s%s\033[0m" "${3:-PR}" "$col" "$1" "$suffix"
+    printf " ${gray}· %s\033[0m \033[0;%sm%s%s%s\033[0m" "${3:-PR}" "$col" "$mark" "$1" "$suffix"
   fi
 }
 
@@ -197,7 +202,42 @@ pr_fetch() {
     return
   done
 }
-# " · PR #N" of <owner/repo> <branch> <root> from the cache
+# GitLab: the newest merge request of the branch in any state, through glab (its own keyring or
+# GITLAB_TOKEN; "gl:<host>/<path>" is the cache key). No glab, no access or a failed request
+# leaves the entry unknown ("?"), so the row shows nothing
+# glab api on a host. A token from the environment goes only to gitlab.com and GITLAB_HOST: the host
+# comes from a remote URL, and any other host may be one the user never signed in to. Every host
+# still gets what glab keeps for it (keyring or config)
+gl_api() {
+  gl_home=${GITLAB_HOST#*://}
+  gl_home=${gl_home%%/*}
+  case "$1" in
+    gitlab.com|"$gl_home") glab api --hostname "$1" "$2" ;;
+    *) env -u GITLAB_TOKEN -u GITLAB_ACCESS_TOKEN -u OAUTH_TOKEN glab api --hostname "$1" "$2" ;;
+  esac
+}
+gl_fetch() {
+  command -v glab > /dev/null 2>&1 && command -v jq > /dev/null 2>&1 || return
+  hp=${1#gl:}
+  enc=$(printf '%s' "${hp#*/}" | sed 's#/#%2F#g')
+  benc=$(printf '%s' "$2" | jq -sRr @uri 2>/dev/null) || return
+  out=$(gl_api "${hp%%/*}" \
+    "projects/$enc/merge_requests?source_branch=$benc&order_by=updated_at&sort=desc&per_page=1" 2>/dev/null) || return
+  res=$(printf '%s' "$out" | jq -r '.[0] // empty |
+    [(.iid | tostring),
+     (if .state == "merged" then "merged" elif .state == "closed" then "closed"
+      elif .draft then "draft" else "pending" end)] | join(" ")' 2>/dev/null) || return
+  [ -n "$res" ] || res="- -"
+  pr_store "$1" "$2" "$(date +%s)" $res
+}
+# true for a branch that is pushed and is not the default one: the one that needs a merge request
+gl_pushed() {
+  case "$2" in main|master) return 1 ;; esac
+  git -C "$1" --no-optional-locks show-ref --verify --quiet "refs/remotes/origin/$2" || return 1
+  [ "$(git -C "$1" --no-optional-locks symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" != "origin/$2" ]
+}
+# " · PR #N" of <owner/repo> <branch> <root> from the cache; a GitLab key (gl:...) gives
+# " · MR !N", or " · no MR" for a pushed branch the last check found none for
 pr_cached() {
   [ -n "$1" ] && [ -n "$2" ] || return
   line=""
@@ -207,9 +247,23 @@ pr_cached() {
   case "$checked" in *[!0-9]*) checked=0 ;; esac
   now_pr=$(date +%s)
   if [ $(( now_pr - checked )) -gt 300 ]; then
-    pr_store "$1" "$2" "$now_pr" "${7:--}" "${8:--}"
-    ( pr_fetch "$1" "$2" "$3" ) < /dev/null > /dev/null 2>&1 &
+    unk=-
+    case "$1" in gl:*) unk=? ;; esac
+    pr_store "$1" "$2" "$now_pr" "${7:-$unk}" "${8:-$unk}"
+    case "$1" in
+      gl:*) ( gl_fetch "$1" "$2" ) < /dev/null > /dev/null 2>&1 & ;;
+      *) ( pr_fetch "$1" "$2" "$3" ) < /dev/null > /dev/null 2>&1 & ;;
+    esac
   fi
+  case "$1" in
+    gl:*)
+      if [ "${7:-}" = "-" ]; then
+        gl_pushed "$3" "$2" && printf " ${gray}· no MR\033[0m"
+      else
+        pr_label "${7:-}" "${8:-}" MR "https://${1#gl:}/-/merge_requests/${7:-}" '!'
+      fi
+      return ;;
+  esac
   pr_label "${7:-}" "${8:-}" "" "https://github.com/$1/pull/${7:-}"
 }
 
@@ -217,14 +271,16 @@ cwd_root=$(git -C "$cwd" --no-optional-locks rev-parse --show-toplevel 2>/dev/nu
 # the repo root, so a cd into a subdir keeps the repo name; a worktree shows its own dir
 dir=$(basename "${cwd_root:-$cwd}")
 cwd_slug=""
-[ -n "$cwd_root" ] && cwd_slug=$(gh_slug "$cwd_root")
+[ -n "$cwd_root" ] && cwd_slug=$(remote_slug "$cwd_root")
+cwd_pslug=$cwd_slug
+case "$cwd_slug" in gl:*) cwd_slug="" ;; esac
 # PR of the cwd branch: the payload mirrors the footer badge; without it (no gh check, or the
 # PR merged or closed) the cache. A payload PR links only to its own url: the number can belong
 # to another repo after a resume, so no link is built from the cwd remote
 if [ -n "$pr_number" ]; then
   pr_str=$(pr_label "$pr_number" "$pr_state" "$([ "$pr_kind" = mr ] && echo MR)" "$pr_url")
 elif [ -n "$branch" ]; then
-  pr_str=$(pr_cached "$cwd_slug" "$branch" "$cwd_root")
+  pr_str=$(pr_cached "$cwd_pslug" "$branch" "$cwd_root")
 else
   pr_str=""
 fi
@@ -512,11 +568,13 @@ while IFS= read -r root; do
   br=$(git -C "$root" --no-optional-locks symbolic-ref --short HEAD 2>/dev/null)
   label=$br
   [ -n "$label" ] || label=$(git -C "$root" --no-optional-locks rev-parse --short HEAD 2>/dev/null) || continue
-  slug=$(gh_slug "$root")
+  pslug=$(remote_slug "$root")
+  slug=$pslug
+  case "$slug" in gl:*) slug="" ;; esac
   name=${slug:-$(basename "$root")}
   [ -n "$slug" ] && [ "${slug%%/*}" = "${cwd_slug%%/*}" ] && name=${slug#*/}
   repo_pr=""
-  [ -n "$br" ] && repo_pr=$(pr_cached "$slug" "$br" "$root")
+  [ -n "$br" ] && repo_pr=$(pr_cached "$pslug" "$br" "$root")
   # a linked worktree has a git dir apart from the common one; its folder name tells it from the main checkout
   wt=""
   [ "$gd_a" != "$gd_c" ] &&

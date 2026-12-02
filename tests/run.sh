@@ -41,7 +41,19 @@ extra main git@github-work:acme/extra.git
 wip dev git@github.com:acme/wip.git
 detached main git@github.com:acme/detached.git
 fetched main git@github.com:acme/fetched.git
+glopen feat git@gitlab.example.com:grp/sub/proj.git
+glnone feat2 https://git.corp.example/grp/two.git
+glunpushed feat3 ssh://git@gitlab.example.com:2222/grp/three.git
+gldefault main git@gitlab.example.com:grp/four.git
+glmerged feat5 git@gitlab.example.com:grp/five.git
+glunknown feat6 git@gitlab.example.com:grp/six.git
 REPOS
+# GitLab repos: a pushed branch is a remote-tracking ref (made by hand, no server)
+for d in glnone gldefault; do
+  GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z \
+    git -C "$tmp/$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init &&
+    git -C "$tmp/$d" update-ref "refs/remotes/origin/$(git -C "$tmp/$d" symbolic-ref --short HEAD)" HEAD || exit 1
+done
 touch "$tmp/sib/untracked"
 # a fetch leaves FETCH_HEAD (a trace of change for a repo only Bash commands named)
 touch "$tmp/fetched/.git/FETCH_HEAD"
@@ -53,7 +65,8 @@ ln -s "$tmp/sib" "$tmp/link-sib" && mkdir "$tmp/nogit" || exit 1
 # dir-* cases: a cwd in a subfolder of the scratch repo and in a worktree of another repo
 mkdir -p "$tmp/repo/sub/deep" && git -C "$tmp/detached" worktree add -q -b wt "$tmp/wt-tree" &&
   mkdir "$tmp/wt-tree/sub" || exit 1
-mkdir "$tmp/bin" && printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/gh" && chmod +x "$tmp/bin/gh" || exit 1
+mkdir "$tmp/bin" && printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/gh" && chmod +x "$tmp/bin/gh" &&
+  cp "$tmp/bin/gh" "$tmp/bin/glab" || exit 1
 printf '#!/bin/sh\n[ "$*" = +%%s ] && [ -n "$FAKE_NOW" ] && exec echo "$FAKE_NOW"\nexec /bin/date "$@"\n' > "$tmp/bin/date" &&
   chmod +x "$tmp/bin/date" || exit 1
 export PATH="$tmp/bin:$PATH"
@@ -99,6 +112,12 @@ acme/lib dev $now 5 approved
 sentimony/skills dev $now 109 merged
 acme/extra main $now 3 closed
 acme/wip dev $now 12 draft
+gl:gitlab.example.com/grp/sub/proj feat $now 9 pending
+gl:git.corp.example/grp/two feat2 $now - -
+gl:gitlab.example.com/grp/three feat3 $now - -
+gl:gitlab.example.com/grp/four main $now - -
+gl:gitlab.example.com/grp/five feat5 $now 4 merged
+gl:gitlab.example.com/grp/six feat6 $now ? ?
 PRS
 printf '{"timestamp":%s000,"data":{"spend":{"used":{"amount_minor":12345,"exponent":2},"limit":{"amount_minor":50000,"exponent":2},"percent":25}}}\n' \
   "$(date +%s)" > "$tmp/cache-config/usage-cache.json"
@@ -298,4 +317,16 @@ case "$want" in
   *[!v0-9.]*) check install-version-drawn "$drawn" "claude-statusline $want" ;;
   *) check install-version-drawn "${drawn%% *}" "claude-statusline" ;;
 esac
+# gl_api (the glab call of the GitLab merge request lookup): an environment token reaches only
+# gitlab.com and GITLAB_HOST (with or without a scheme); any other host gets none
+mkdir "$tmp/glab-bin" || exit 1
+printf '#!/bin/sh\necho "$1 $3 tok=${GITLAB_TOKEN:-none}${GITLAB_ACCESS_TOKEN:-}${OAUTH_TOKEN:-}"\n' > "$tmp/glab-bin/glab" &&
+  chmod +x "$tmp/glab-bin/glab" || exit 1
+sed -n '/^gl_api() {/,/^}/p' ../scripts/statusline.sh > "$tmp/gl_api.sh" || exit 1
+gl() { # <GITLAB_HOST> <host>
+  PATH="$tmp/glab-bin:$PATH" GITLAB_HOST="$1" GITLAB_TOKEN=a GITLAB_ACCESS_TOKEN=b OAUTH_TOKEN=c \
+    sh -c '. "$1"; gl_api "$2" x' sh "$tmp/gl_api.sh" "$2"
+}
+check gl-api-tokens "$(gl '' gitlab.com) | $(gl '' git.corp.example) | $(gl https://git.self.example/ git.self.example) | $(gl git.self.example git.self.example) | $(gl https://git.self.example git.corp.example)" \
+  'api gitlab.com tok=abc | api git.corp.example tok=none | api git.self.example tok=abc | api git.self.example tok=abc | api git.corp.example tok=none'
 exit $fail

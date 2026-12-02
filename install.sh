@@ -87,11 +87,11 @@ elif ! jq -e '.prStatusFooterEnabled == false' "$GLOBAL" > /dev/null 2>&1; then
 else
   say "prStatusFooterEnabled is already false in $GLOBAL"
 fi
-# on a terminal a release version is drawn small after the name (v0.0.22 as ⁰·⁰·²²); anything
+# on a terminal a release version is drawn small after the name (v0.0.22 as ᵛ⁰·⁰·²²); anything
 # else (a branch, a describe of a clone) stays as it is
 shown=$version
 if [ -n "$cyan" ] && printf '%s' "$version" | grep -Eq '^v?[0-9]+(\.[0-9]+)*$'; then
-  shown=$(printf '%s' "${version#v}" | sed -e 's/0/⁰/g' -e 's/1/¹/g' -e 's/2/²/g' -e 's/3/³/g' -e 's/4/⁴/g' \
+  shown=$(printf '%s' "$version" | sed -e 's/^v/ᵛ/' -e 's/0/⁰/g' -e 's/1/¹/g' -e 's/2/²/g' -e 's/3/³/g' -e 's/4/⁴/g' \
     -e 's/5/⁵/g' -e 's/6/⁶/g' -e 's/7/⁷/g' -e 's/8/⁸/g' -e 's/9/⁹/g' -e 's/\./·/g')
 fi
 echo "${green}Done$reset$gray - $reset${cyan}claude-statusline $shown$reset$gray installed, restart Claude Code to pick up the status line$reset"

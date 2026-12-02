@@ -821,8 +821,20 @@ est_str=""
   { in_desc = 0 }
   END { flush(); est("skills", total, s); est("memory", mem, s) }' "$@" /dev/null 2>/dev/null)
 
-# skills:/memory: estimates; nothing to show draws no line
-[ -n "$est_str" ] && printf "%s${gray}%s\033[0m\n" "$p6" "${est_str#  }"
+# skills:/memory: estimates; nothing to show draws no line. The first label is right-aligned to
+# $bar_lw, as the bar labels (its colon lands in their column), so the line is printed once
+# $bar_lw is known, just before the session bar; with no bar lines the label stays at the edge.
+# The spaces come after an ANSI reset, as in render_bar
+print_est() {
+  [ -n "$est_str" ] || return 0
+  est_txt=${est_str#  }
+  est_lbl=${est_txt%%:*}
+  est_pad=$(( ${bar_lw:-0} - ${#est_lbl} - 1 ))
+  est_lead=""
+  [ "$est_pad" -gt 0 ] && est_lead="\033[0m"
+  while [ "$est_pad" -gt 0 ]; do est_lead="$est_lead "; est_pad=$(( est_pad - 1 )); done
+  printf "%s${est_lead}${gray}%s\033[0m\n" "$p6" "$est_txt"
+}
 
 if [ -n "$used" ]; then
   # current_usage gives exact tokens; older payloads only have the percentage
@@ -1017,6 +1029,7 @@ EOF
   done <<EOF
 $scoped_rows
 EOF
+  print_est
   ctx_bar=$(render_bar "$lbl_ctx" "$used_int")
   # without a 5hours line the cost goes on the used line, else here
   [ -z "$session_pct" ] && { [ -z "$spend_pct" ] || [ -z "$spend_used" ]; } && ctx_info="$ctx_info$cost_str"
@@ -1076,6 +1089,8 @@ EOF
       printf "%s%s  $gray%s\033[0m%s\n" "$p6" "$rest_bar" "$(fmt_eta_dhm $(( next_month - now )))" "$rest_time"
     fi
   fi
+else
+  print_est
 fi
 
 # last line: when the session started (its first transcript entry, also after /rewind), how long

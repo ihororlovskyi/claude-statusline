@@ -317,4 +317,16 @@ case "$want" in
   *[!v0-9.]*) check install-version-drawn "$drawn" "claude-statusline $want" ;;
   *) check install-version-drawn "${drawn%% *}" "claude-statusline" ;;
 esac
+# gl_api (the glab call of the GitLab merge request lookup): an environment token reaches only
+# gitlab.com and GITLAB_HOST (with or without a scheme); any other host gets none
+mkdir "$tmp/glab-bin" || exit 1
+printf '#!/bin/sh\necho "$1 $3 tok=${GITLAB_TOKEN:-none}${GITLAB_ACCESS_TOKEN:-}${OAUTH_TOKEN:-}"\n' > "$tmp/glab-bin/glab" &&
+  chmod +x "$tmp/glab-bin/glab" || exit 1
+sed -n '/^gl_api() {/,/^}/p' ../scripts/statusline.sh > "$tmp/gl_api.sh" || exit 1
+gl() { # <GITLAB_HOST> <host>
+  PATH="$tmp/glab-bin:$PATH" GITLAB_HOST="$1" GITLAB_TOKEN=a GITLAB_ACCESS_TOKEN=b OAUTH_TOKEN=c \
+    sh -c '. "$1"; gl_api "$2" x' sh "$tmp/gl_api.sh" "$2"
+}
+check gl-api-tokens "$(gl '' gitlab.com) | $(gl '' git.corp.example) | $(gl https://git.self.example/ git.self.example) | $(gl git.self.example git.self.example) | $(gl https://git.self.example git.corp.example)" \
+  'api gitlab.com tok=abc | api git.corp.example tok=none | api git.self.example tok=abc | api git.self.example tok=abc | api git.corp.example tok=none'
 exit $fail

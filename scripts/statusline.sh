@@ -250,9 +250,9 @@ pr_entry() {
   checked=${6:-0}
   case "$checked" in *[!0-9]*) checked=0 ;; esac
   now_pr=$(date +%s)
-  # every 15 minutes, as the usage fetcher: a PR opened by gh pr create / glab mr create in a session
-  # comes at once through pr-hook.sh
-  if [ $(( now_pr - checked )) -gt 900 ]; then
+  # every 5 minutes; a PR opened by gh pr create / glab mr create in a session comes at once through
+  # pr-hook.sh
+  if [ $(( now_pr - checked )) -gt 300 ]; then
     unk=-
     case "$1" in gl:*) unk=? ;; esac
     pr_store "$1" "$2" "$now_pr" "${7:-$unk}" "${8:-$unk}"

@@ -331,10 +331,10 @@ nl=""
 check install-version-next "$(sed -n 2p "$ic/statusline-version")" "$nl"
 drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/cc-stln.sh" 2> /dev/null |
   tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'cc-stln .*')
-# a clone past its tag draws "<latest> ➔ <next>" from the second line instead
+# a clone past its tag draws "<next>-rc" from the second line instead
 [ -n "$nl" ] && want="next"
 case "$want" in
-  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]* ➔ ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
+  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln [⁰¹²³⁴⁵⁶⁷⁸⁹·]*⁻ʳᶜ$')" "1" ;;
   *" "*) check install-version-drawn "$drawn" "" ;;
   *[!v0-9.]*) check install-version-drawn "$drawn" "cc-stln $want" ;;
   *) check install-version-drawn "${drawn%% *}" "cc-stln" ;;

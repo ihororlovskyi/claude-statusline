@@ -324,7 +324,7 @@ check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%
 # a clone past its latest tag shows that tag, the next patch release and the describe
 latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
 nx=$want
-[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ cc-stln $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ cc-stln $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')-rc ($want)"
 check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^cc-stln \(.*\) installed · success$/\1/p')" "$nx"
 nl=""
 [ -n "$latest" ] && [ "$want" != "$latest" ] && nl="$latest $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')"

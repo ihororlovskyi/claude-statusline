@@ -116,7 +116,7 @@ if [ -z "$used" ] && [ -n "$cost_usd" ]; then
 fi
 nl='
 '
-state_dir="$claude_dir/statusline-state"
+state_dir="$claude_dir/cc-stln/state"
 session_ok=""
 case "$session_id" in ''|*[!A-Za-z0-9_-]*) ;; *) session_ok=1 ;; esac
 
@@ -161,9 +161,9 @@ pr_label() {
     closed) col=90 suffix=" closed" ;;
   esac
   if [ -n "${4:-}" ]; then
-    printf " ${gray}· %s\033[0m \033[0;%sm\033]8;;%s\007%s%s\033]8;;\007%s\033[0m" "${3:-PR}" "$col" "$4" "$mark" "$1" "$suffix"
+    printf " ${gray}·\033[0m \033[0;%sm\033]8;;%s\007%s %s%s%s\033]8;;\007\033[0m" "$col" "$4" "${3:-PR}" "$mark" "$1" "$suffix"
   else
-    printf " ${gray}· %s\033[0m \033[0;%sm%s%s%s\033[0m" "${3:-PR}" "$col" "$mark" "$1" "$suffix"
+    printf " ${gray}·\033[0m \033[0;%sm%s %s%s%s\033[0m" "$col" "${3:-PR}" "$mark" "$1" "$suffix"
   fi
 }
 
@@ -934,7 +934,7 @@ if [ -n "$used" ]; then
         grep -o '"promptId":"[A-Za-z0-9_-]*"' | tail -n 1 | cut -d'"' -f4)
       # zeros right after /compact are not a context size
       if [ -n "$prompt_id" ] && [ "$ctx_n" -gt 0 ]; then
-        state_dir="$claude_dir/statusline-state"
+        state_dir="$claude_dir/cc-stln/state"
         state="$state_dir/$session_id"
         # fixed-point: jq prints tiny costs in exponent form
         cost_n=$(LC_ALL=C awk -v c="${cost_usd:-0}" 'BEGIN { printf "%.6f", (c + 0 > 0 ? c : 0) }')
@@ -1010,8 +1010,8 @@ if [ -n "$used" ]; then
   spend_used="" spend_limit="" spend_pct="" spend_col="" spend_old="" scoped_rows="" scoped_old=""
   ent=""
   [ -z "$session_pct" ] && [ -z "$weekly_pct" ] && ent=1
-  cache_file="$claude_dir/usage-cache.json"
-  fetch_script="$claude_dir/usage-fetch.sh"
+  cache_file="$claude_dir/cc-stln/usage-cache.json"
+  fetch_script="$claude_dir/cc-stln/usage-fetch.sh"
   cache_age=999999 cache_ts=0 cache_line=""
   if [ -f "$cache_file" ]; then
     if [ -n "$ent" ]; then
@@ -1340,15 +1340,16 @@ esac
 exit 0
 } | {
   # The installed version, right-aligned on the last line. install.sh writes the version to
-  # <config dir>/statusline-version, and for a branch or a clone past its tag a second line
-  # "<latest tag> [<next release>]", drawn instead as "v0.0.27 ➔ v0.0.28" (main: "v0.0.27");
+  # <config dir>/cc-stln/version, and for a branch or a clone past its tag a second line
+  # "<latest tag> [<next release>]", drawn instead as the next release with an rc mark first,
+  # "rc-0.0.28" small, no v (main: "v0.0.27");
   # a missing, empty or invalid first line draws nothing, an invalid second line is ignored.
   # Only builtins run here: the one process is the subshell of the pipeline. LC_ALL=C makes
   # [A-Za-z] and the length byte-wise whatever the locale of the terminal.
   LC_ALL=C
   esc=$'\033' bel=$'\007'
   ver="" rel=""
-  vf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-version"
+  vf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/cc-stln/version"
   [ -f "$vf" ] && { read -r ver; read -r rel; } 2> /dev/null < "$vf"
   case "$ver" in ''|*[!A-Za-z0-9._-]*) ver="" ;; esac
   [ "${#ver}" -gt 60 ] && ver=""
@@ -1381,8 +1382,9 @@ exit 0
       v?*)
         if small "$rl"; then
           shown=$sm vw=$smw
+          # ʳᶜ⁻: three columns
           case "$rn" in
-            v?*) small "$rn" && shown="$shown ➔ $sm" vw=$(( vw + 3 + smw )) ;;
+            v?*) small "${rn#v}" && shown="ʳᶜ⁻$sm" vw=$(( smw + 3 )) ;;
           esac
         fi ;;
     esac

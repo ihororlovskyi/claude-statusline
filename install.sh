@@ -2,8 +2,7 @@
 # Installs scripts/statusline.sh as cc-stln.sh, scripts/subagent-statusline.sh as subagent.sh, usage-fetch.sh and
 # migrations.sh into ~/.claude/cc-stln, writes the installed version there, wires statusLine and subagentStatusLine in
 # settings.json and runs migrations.sh, which moves an older install from ~/.claude itself into cc-stln/;
-# turns the footer PR badge back on in ~/.claude.json (v0.0.29 and earlier turned it off): with it Claude
-# Code puts the PR into the status line payload, so a new PR shows at once instead of after the gh cache.
+# turns off the footer PR badge in ~/.claude.json, as line 1 of the status line shows the PR.
 set -eu
 
 REPO="ihororlovskyi/claude-statusline"
@@ -85,19 +84,18 @@ else
 fi
 
 # global config: ~/.claude.json, or .claude.json inside CLAUDE_CONFIG_DIR when it is set;
-# Claude Code owns the file, so a missing one is not created (the badge is on by default) and only
-# this key is changed; only an explicit false is turned on
+# Claude Code owns the file, so a missing one is not created and only this key is changed
 GLOBAL="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"
 GLOBAL="${GLOBAL:-$HOME/.claude.json}"
-if [ -f "$GLOBAL" ]; then
-  if jq -e '.prStatusFooterEnabled == false' "$GLOBAL" > /dev/null 2>&1; then
-    cp "$GLOBAL" "$GLOBAL.bak"
-    jq '.prStatusFooterEnabled = true' "$GLOBAL" > "$tmp/claude.json"
-    mv "$tmp/claude.json" "$GLOBAL"
-    say "$GLOBAL prStatusFooterEnabled enabled (backup: $GLOBAL.bak)"
-  else
-    say "$GLOBAL prStatusFooterEnabled is already enabled"
-  fi
+if [ ! -f "$GLOBAL" ]; then
+  echo "warning: $GLOBAL not found - start Claude Code once and rerun, or set \"prStatusFooterEnabled\": false there by hand" >&2
+elif ! jq -e '.prStatusFooterEnabled == false' "$GLOBAL" > /dev/null 2>&1; then
+  cp "$GLOBAL" "$GLOBAL.bak"
+  jq '.prStatusFooterEnabled = false' "$GLOBAL" > "$tmp/claude.json"
+  mv "$tmp/claude.json" "$GLOBAL"
+  say "$GLOBAL prStatusFooterEnabled disabled (backup: $GLOBAL.bak)"
+else
+  say "$GLOBAL prStatusFooterEnabled is already disabled"
 fi
 is_release() { printf '%s' "$1" | grep -Eq '^v?[0-9]+(\.[0-9]+)*$'; }
 # on a terminal a release version is drawn small (v0.0.22 as ᵛ⁰·⁰·²²); anything else (a branch, a

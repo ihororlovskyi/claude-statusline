@@ -325,11 +325,17 @@ check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%
 mg="$tmp/migrate-config"
 mkdir -p "$mg/statusline-state" || exit 1
 echo pr > "$mg/statusline-state/pr-cache" && echo '{}' > "$mg/usage-cache.json" &&
-  touch "$mg/statusline.sh" "$mg/statusline.sh.bak" "$mg/subagent-statusline.sh" "$mg/usage-fetch.sh" "$mg/statusline-version" || exit 1
+  cp ../scripts/statusline.sh "$mg/statusline.sh" && cp ../scripts/subagent-statusline.sh "$mg/subagent-statusline.sh" &&
+  cp ../scripts/usage-fetch.sh "$mg/usage-fetch.sh" && echo v0.0.28 > "$mg/statusline-version" &&
+  printf '#!/bin/sh\necho mine\n' > "$mg/statusline.sh.bak" || exit 1
+# a subagentStatusLine of the user's own is kept
+echo '{"subagentStatusLine":{"type":"command","command":"bash ~/mine.sh"}}' > "$mg/settings.json" || exit 1
 mg_out=$(CLAUDE_CONFIG_DIR="$mg" sh ../install.sh 2> /dev/null)
 check install-migrate "$(ls "$mg" | tr '\n' ' ')| $(ls "$mg/cc-stln" | tr '\n' ' ')| $(cat "$mg/cc-stln/state/pr-cache" "$mg/cc-stln/usage-cache.json" | tr '\n' ' ')| $(printf '%s\n' "$mg_out" | grep -c 'removed · success$') $(printf '%s\n' "$mg_out" | grep -c 'moved to')" \
-  'cc-stln settings.json settings.json.bak | cc-stln.sh migrations.sh state subagent.sh usage-cache.json usage-fetch.sh version | pr {} | 5 2'
+  'cc-stln settings.json settings.json.bak statusline.sh.bak | cc-stln.sh migrations.sh state subagent.sh usage-cache.json usage-fetch.sh version | pr {} | 4 2'
+check install-keep-subagent "$(jq -r .subagentStatusLine.command "$mg/settings.json")" 'bash ~/mine.sh'
 check install-migrate-again "$(CLAUDE_CONFIG_DIR="$mg" sh ../install.sh 2> /dev/null | grep -c 'removed\|moved')" 0
+check install-migrate-kept "$(cat "$mg/statusline.sh.bak" | tail -n 1) $(printf '%s\n' "$mg_out" | grep -c 'statusline.sh.bak kept: not a cc-stln file')" 'echo mine 1'
 # a clone past its latest tag shows that tag, the next patch release and the describe
 latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
 nx=$want

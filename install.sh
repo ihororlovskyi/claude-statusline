@@ -52,10 +52,12 @@ dir_ref="'$(printf '%s' "$CLAUDE_DIR" | sed "s/'/'\\\\''/g")'"
 [ "$CLAUDE_DIR" = "$HOME/.claude" ] && dir_ref="~/.claude"
 # built before any file is written, so an invalid settings.json stops the install with nothing changed;
 # refreshInterval re-renders an idle status line, so the session times keep moving; a value already set is kept
-# subagentStatusLine is back in Claude Code 2.1.339 (removed in 2.1.323), marked deprecated in favor of mods
+# subagentStatusLine is back in Claude Code 2.1.339 (removed in 2.1.323), marked deprecated in favor of mods;
+# a value of the user's own (not a cc-stln script) is kept
 jq --arg main "bash $dir_ref/cc-stln/cc-stln.sh" --arg sub "bash $dir_ref/cc-stln/subagent.sh" \
   '.statusLine = {type: "command", command: $main, refreshInterval: (.statusLine.refreshInterval // 60)}
-   | .subagentStatusLine = {type: "command", command: $sub}' \
+   | if (.subagentStatusLine == null) or (.subagentStatusLine.command // "" | tostring | test("subagent-statusline\\.sh|cc-stln"))
+     then .subagentStatusLine = {type: "command", command: $sub} else . end' \
   "$SETTINGS" > "$tmp/settings.json" ||
   { echo "error: $SETTINGS is not valid JSON, nothing was changed" >&2; exit 1; }
 

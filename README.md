@@ -38,7 +38,7 @@ sh your-dir-name/install.sh
 The installer:
 
 - copies `scripts/statusline.sh` as `cc-stln.sh`, `scripts/subagent-statusline.sh` as `subagent.sh`, `scripts/usage-fetch.sh` (the monthly spend of the `used:` line, see below) and `scripts/migrations.sh` to `~/.claude/cc-stln/` (an existing different file is saved with a `.bak` suffix) and writes the installed version to `~/.claude/cc-stln/version`. Every file cc-stln writes lives in that folder too: `usage-cache.json` and the `state/` caches. Only `settings.json` and `.claude.json`, which belong to Claude Code, are changed outside it (shown on the last line of the status line, see below);
-- sets `statusLine` and `subagentStatusLine` in `~/.claude/settings.json` (previous file saved as `settings.json.bak` when it changes, so a rerun keeps the original; an invalid file stops the installer before anything is written):
+- sets `statusLine` and `subagentStatusLine` in `~/.claude/settings.json` (a `subagentStatusLine` that runs a script of your own is kept) (previous file saved as `settings.json.bak` when it changes, so a rerun keeps the original; an invalid file stops the installer before anything is written):
 
 ```json
 "statusLine": {
@@ -52,7 +52,7 @@ The installer:
 }
 ```
 
-Claude Code 2.1.323 removed `subagentStatusLine`; 2.1.339 has it again, marked "deprecated in favor of mods and will stop working in a future release" (its binary, December 2026; not yet checked live that the panel calls the script). Through v0.0.28 the files lived in `~/.claude/` itself (`statusline.sh`, `subagent-statusline.sh` until v0.0.18, `usage-fetch.sh`, `statusline-version`, `usage-cache.json`, `statusline-state/`). The installer then runs `cc-stln/migrations.sh`: it moves `usage-cache.json` and `statusline-state/` into `cc-stln/` (`state/`) and removes the old scripts, their `.bak` copies and `statusline-version`, a `· success` line each; a rerun finds nothing.
+Claude Code 2.1.323 removed `subagentStatusLine`; 2.1.339 has it again, marked "deprecated in favor of mods and will stop working in a future release" (its binary, December 2026; not yet checked live that the panel calls the script). Through v0.0.28 the files lived in `~/.claude/` itself (`statusline.sh`, `subagent-statusline.sh` until v0.0.18, `usage-fetch.sh`, `statusline-version`, `usage-cache.json`, `statusline-state/`). The installer then runs `cc-stln/migrations.sh`: it moves `usage-cache.json` and `statusline-state/` into `cc-stln/` (`state/`) and removes the old scripts, their `.bak` copies and `statusline-version`, a `· success` line each, but only a file whose text shows it came from cc-stln: your own `statusline.sh`, or the `statusline.sh.bak` an older installer kept of it, stays (`kept: not a cc-stln file`); a rerun finds nothing.
 
 - turns off the PR badge in the prompt footer, as the status line shows the PR itself: sets `"prStatusFooterEnabled": false` in `~/.claude.json` (`$CLAUDE_CONFIG_DIR/.claude.json` when it is set; previous file saved as `.claude.json.bak`, other keys are kept). A missing file is not created, the installer only warns. To bring the badge back, turn on **Show PR status footer** in `/config`.
 

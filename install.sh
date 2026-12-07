@@ -1,7 +1,8 @@
 #!/bin/sh
-# Installs scripts/statusline.sh as cc-stln.sh, scripts/subagent-statusline.sh as subagent.sh, usage-fetch.sh and
-# migrations.sh into ~/.claude/cc-stln, writes the installed version there, wires statusLine and subagentStatusLine in
-# settings.json and runs migrations.sh, which moves an older install from ~/.claude itself into cc-stln/;
+# Installs scripts/statusline.sh as cc-stln.sh, scripts/subagent-statusline.sh as subagent.sh, usage-fetch.sh,
+# migrations.sh and pr-hook.sh into ~/.claude/cc-stln, writes the installed version there, wires statusLine and subagentStatusLine in
+# settings.json with a PostToolUse hook (pr-hook.sh) and runs migrations.sh, which moves an older install from
+# ~/.claude itself into cc-stln/;
 # turns off the footer PR badge in ~/.claude.json, as line 1 of the status line shows the PR.
 set -eu
 
@@ -12,7 +13,7 @@ SETTINGS="$CLAUDE_DIR/settings.json"
 # every file of cc-stln lives here; settings.json and .claude.json belong to Claude Code
 DEST="$CLAUDE_DIR/cc-stln"
 # <file in scripts/>:<installed name>
-FILES="statusline.sh:cc-stln.sh subagent-statusline.sh:subagent.sh usage-fetch.sh:usage-fetch.sh migrations.sh:migrations.sh"
+FILES="statusline.sh:cc-stln.sh subagent-statusline.sh:subagent.sh usage-fetch.sh:usage-fetch.sh migrations.sh:migrations.sh pr-hook.sh:pr-hook.sh"
 
 # every step is a gray line ending in a green "success", the version line too, with a cyan name
 # and version, then a hint with /restart in the lavender Claude Code gives slash commands (256-color
@@ -53,11 +54,21 @@ dir_ref="'$(printf '%s' "$CLAUDE_DIR" | sed "s/'/'\\\\''/g")'"
 # built before any file is written, so an invalid settings.json stops the install with nothing changed;
 # refreshInterval re-renders an idle status line, so the session times keep moving; a value already set is kept
 # subagentStatusLine is back in Claude Code 2.1.339 (removed in 2.1.323), marked deprecated in favor of mods;
-# a value of the user's own (not a cc-stln script) is kept
+# a value of the user's own (not a cc-stln script) is kept;
+# a PostToolUse hook on Bash puts a PR opened by gh pr create / glab mr create into the PR cache at once:
+# our entry is taken out of any hook group and added again last, so a rerun changes nothing and the
+# user's own hooks stay
 jq --arg main "bash $dir_ref/cc-stln/cc-stln.sh" --arg sub "bash $dir_ref/cc-stln/subagent.sh" \
+  --arg hook "bash $dir_ref/cc-stln/pr-hook.sh" \
   '.statusLine = {type: "command", command: $main, refreshInterval: (.statusLine.refreshInterval // 60)}
    | if (.subagentStatusLine == null) or (.subagentStatusLine.command // "" | tostring | test("subagent-statusline\\.sh|cc-stln"))
-     then .subagentStatusLine = {type: "command", command: $sub} else . end' \
+     then .subagentStatusLine = {type: "command", command: $sub} else . end
+   | .hooks.PostToolUse = ([(.hooks.PostToolUse // [])[]
+       | if (.hooks | type) == "array"
+         then .hooks |= map(select((.command // "" | tostring | test("cc-stln/pr-hook\\.sh")) | not))
+         else . end
+       | select((.hooks | type) != "array" or (.hooks | length) > 0)]
+     + [{matcher: "Bash", hooks: [{type: "command", command: $hook}]}])' \
   "$SETTINGS" > "$tmp/settings.json" ||
   { echo "error: $SETTINGS is not valid JSON, nothing was changed" >&2; exit 1; }
 

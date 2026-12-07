@@ -250,16 +250,9 @@ pr_entry() {
   checked=${6:-0}
   case "$checked" in *[!0-9]*) checked=0 ;; esac
   now_pr=$(date +%s)
-  # a branch the last check found no PR for is checked every minute, so a PR opened for it shows
-  # soon; the default branch (main, master, origin/HEAD) and a known PR keep 5 minutes
-  ttl=300
-  if [ "${7:-}" = "-" ]; then
-    case "$2" in
-      main|master) ;;
-      *) [ "$(git -C "$3" --no-optional-locks symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" = "origin/$2" ] || ttl=60 ;;
-    esac
-  fi
-  if [ $(( now_pr - checked )) -gt "$ttl" ]; then
+  # every 15 minutes, as the usage fetcher: a PR opened by gh pr create / glab mr create in a session
+  # comes at once through pr-hook.sh
+  if [ $(( now_pr - checked )) -gt 900 ]; then
     unk=-
     case "$1" in gl:*) unk=? ;; esac
     pr_store "$1" "$2" "$now_pr" "${7:-$unk}" "${8:-$unk}"

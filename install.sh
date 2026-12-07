@@ -9,15 +9,15 @@ CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
 FILES="statusline.sh usage-fetch.sh"
 
-# gray text, a green "Done", a cyan name and version and /restart in the lavender Claude Code
-# gives slash commands (256-color 147: Terminal.app has no 24-bit color) on a terminal (NO_COLOR
-# turns it off); logs and CI get plain text with the command in backticks
-gray="" cyan="" green="" reset="" cmd="\`" cmd_end="\`"
+# every step is a gray line ending in a green "Success", the last one in a green "Done" with a cyan name
+# and version, then a hint with /restart in the lavender Claude Code gives slash commands (256-color
+# 147: Terminal.app has no 24-bit color) on a terminal (NO_COLOR turns it off); logs and CI get plain text
+gray="" cyan="" green="" reset="" cmd="" cmd_end=""
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   gray=$(printf '\033[90m') cyan=$(printf '\033[36m') green=$(printf '\033[32m') reset=$(printf '\033[0m')
   cmd=$(printf '\033[38;5;147m') cmd_end="$reset$gray"
 fi
-say() { echo "$gray$*$reset"; }
+say() { echo "$gray$* · $reset${green}Success$reset"; }
 
 command -v jq > /dev/null 2>&1 || { echo "error: jq is required (brew install jq)" >&2; exit 1; }
 
@@ -56,11 +56,11 @@ for f in $FILES; do
   target="$CLAUDE_DIR/$f"
   if [ -f "$target" ] && ! cmp -s "$tmp/$f" "$target"; then
     cp "$target" "$target.bak"
-    say "backed up existing $f -> $target.bak"
+    say "$target backed up to $target.bak"
   fi
   cp "$tmp/$f" "$target"
   chmod +x "$target"
-  say "installed $target"
+  say "$target installed"
 done
 
 # the backup is made only when the file changes, so a rerun keeps the one from before the install
@@ -69,7 +69,7 @@ if cmp -s "$tmp/settings.json" "$SETTINGS"; then
 else
   cp "$SETTINGS" "$SETTINGS.bak"
   mv "$tmp/settings.json" "$SETTINGS"
-  say "updated $SETTINGS (backup: $SETTINGS.bak)"
+  say "$SETTINGS updated (backup: $SETTINGS.bak)"
 fi
 
 # global config: ~/.claude.json, or .claude.json inside CLAUDE_CONFIG_DIR when it is set;
@@ -82,9 +82,9 @@ elif ! jq -e '.prStatusFooterEnabled == false' "$GLOBAL" > /dev/null 2>&1; then
   cp "$GLOBAL" "$GLOBAL.bak"
   jq '.prStatusFooterEnabled = false' "$GLOBAL" > "$tmp/claude.json"
   mv "$tmp/claude.json" "$GLOBAL"
-  say "set prStatusFooterEnabled: false in $GLOBAL (backup: $GLOBAL.bak)"
+  say "$GLOBAL prStatusFooterEnabled disabled (backup: $GLOBAL.bak)"
 else
-  say "prStatusFooterEnabled is already false in $GLOBAL"
+  say "$GLOBAL prStatusFooterEnabled is already disabled"
 fi
 is_release() { printf '%s' "$1" | grep -Eq '^v?[0-9]+(\.[0-9]+)*$'; }
 # on a terminal a release version is drawn small (v0.0.22 as ᵛ⁰·⁰·²²); anything else (a branch, a
@@ -98,7 +98,7 @@ small() {
   fi
 }
 # a branch or a clone past its tag shows the latest tag and what it came from: main as
-# "v0.0.27 (main)", any other branch or a clone describe as "v0.0.27 ➔ v0.0.28 (<branch>)", the patch
+# "v0.0.27 (main)", any other branch or a clone describe as "v0.0.27 ➔ cc-stln v0.0.28 (<branch>)", the patch
 # after it being the release it would become. The latest tag comes from the clone's own tags, else the
 # redirect of releases/latest; when it is unknown, the version shows as it is
 shown=$(small "$version") rel=""
@@ -114,7 +114,7 @@ if ! is_release "$version"; then
       shown="$(small "$latest") (main)" rel=$latest
     else
       next=$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
-      shown="$(small "$latest") ➔ $(small "$next") ($version)" rel="$latest $next"
+      shown="$(small "$latest") ➔ cc-stln $(small "$next") ($version)" rel="$latest $next"
     fi
   fi
 fi
@@ -123,4 +123,5 @@ fi
 # output word for word); scripts/statusline.sh stays the same file as the installed copy
 { printf '%s\n' "$version"; [ -z "$rel" ] || printf '%s\n' "$rel"; } > "$tmp/statusline-version"
 cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
-echo "${green}Done$reset$gray - $reset${cyan}cc-stln $shown$reset$gray installed, $cmd/restart$cmd_end Claude Code to pick up the status line$reset"
+echo "${cyan}cc-stln $shown$reset$gray installed · $reset${green}Done$reset"
+echo "${gray}use $cmd/restart$cmd_end in active claude-code session to pick up the updated statusline$reset"

@@ -322,11 +322,11 @@ inst_out=$(CLAUDE_CONFIG_DIR="$ic" sh ../install.sh 2> /dev/null)
 check install-version-file "$(cat "$ic/statusline-version" 2>&1)" "$want"
 check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "4 0"
 drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/statusline.sh" 2> /dev/null |
-  tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'claude-statusline .*')
+  tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'cc-stln .*')
 case "$want" in
   *" "*) check install-version-drawn "$drawn" "" ;;
-  *[!v0-9.]*) check install-version-drawn "$drawn" "claude-statusline $want" ;;
-  *) check install-version-drawn "${drawn%% *}" "claude-statusline" ;;
+  *[!v0-9.]*) check install-version-drawn "$drawn" "cc-stln $want" ;;
+  *) check install-version-drawn "${drawn%% *}" "cc-stln" ;;
 esac
 # gl_api (the glab call of the GitLab merge request lookup): an environment token reaches only
 # gitlab.com and GITLAB_HOST (with or without a scheme); any other host gets none

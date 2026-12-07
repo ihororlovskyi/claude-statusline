@@ -146,13 +146,13 @@ remote_slug() {
     sed -e 's/\.git$//' -e '/^gl:[^/]*$/d'
 }
 
-# " · PR #N" for a PR number and state; state words follow pr.review_state, plus merged/closed.
-# Colors follow the footer badge: gray "PR", the number yellow while waiting for review.
+# " · PR #N" for a PR number and state; the word is draft, merged, closed, or ready for any other
+# (open) state. Colors follow the footer badge: gray "PR", the number yellow while waiting for review.
 # With a URL as the fourth argument "#N" is an OSC 8 hyperlink (a terminal without support drops it);
 # the fifth argument replaces the "#" ("!" for a GitLab MR)
 pr_label() {
   case "$1" in ''|*[!0-9]*) return ;; esac
-  mark=${5:-#} col=33 suffix=""
+  mark=${5:-#} col=33 suffix=" ready"
   case "$2" in
     approved) col=32 ;;
     changes_requested) col=31 ;;
@@ -1372,8 +1372,8 @@ exit 0
         ver=${vp:+v}$vv ;;
     esac
     # every character of the shown version is one column wide, so its width is that of the source
-    vw=$(( 18 + ${#ver} ))
-    tag="$esc[0;36mclaude-statusline $shown$esc[0m"
+    vw=$(( 8 + ${#ver} ))
+    tag="$esc[0;36mcc-stln $shown$esc[0m"
     gap="  "
     case "$COLUMNS" in
       ''|*[!0-9]*) ;;

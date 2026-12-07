@@ -1,6 +1,6 @@
 [0;35mOpus 5.5[0m [0;35mmedium[0m [0;90m·[0m [0;90mthinking:[0m[0;36mon[0m [0;90m·[0m [0;37m1[0m [0;90mprompt[0m
 [1;32m➜[0m  [0;36mproject[0m
-[0;90m↳[0m  [0;36mglopen[0m [1;34mgit:([0;31mfeat[1;34m)[0m [0;90m· MR[0m [0;33m]8;;https://gitlab.example.com/grp/sub/proj/-/merge_requests/9!9]8;;[0m
+[0;90m↳[0m  [0;36mglopen[0m [1;34mgit:([0;31mfeat[1;34m)[0m [0;90m· MR[0m [0;33m]8;;https://gitlab.example.com/grp/sub/proj/-/merge_requests/9!9]8;; ready[0m
 [0;90m↳[0m  [0;36mglnone[0m [1;34mgit:([0;31mfeat2[1;34m)[0m [0;90m· no MR[0m
 [0;90m↳[0m  [0;36mglunpushed[0m [1;34mgit:([0;31mfeat3[1;34m)[0m
 [0;90m↳[0m  [0;36mgldefault[0m [1;34mgit:([0;31mmain[1;34m)[0m

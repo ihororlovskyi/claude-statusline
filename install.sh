@@ -61,11 +61,6 @@ for f in $FILES; do
   say "installed $target"
 done
 
-# the status line draws this on its last line: one line, no new output (the release checklist
-# compares the plain output word for word); scripts/statusline.sh stays the same file as the installed copy
-printf '%s\n' "$version" > "$tmp/statusline-version"
-cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
-
 # the backup is made only when the file changes, so a rerun keeps the one from before the install
 if cmp -s "$tmp/settings.json" "$SETTINGS"; then
   say "$SETTINGS is already set up"
@@ -100,9 +95,11 @@ small() {
     printf '%s' "$1"
   fi
 }
-# a branch or a clone past its tag also names the release it would become: the patch after the
-# latest tag (the clone's own tags, else the redirect of releases/latest); none when that is unknown
-next=""
+# a branch or a clone past its tag shows the latest tag and what it came from: main as
+# "v0.0.27 (main)", any other branch or a clone describe as "v0.0.27 ➔ v0.0.28 (<branch>)", the patch
+# after it being the release it would become. The latest tag comes from the clone's own tags, else the
+# redirect of releases/latest; when it is unknown, the version shows as it is
+shown=$(small "$version") rel=""
 if ! is_release "$version"; then
   if [ -n "$clone" ]; then
     latest=$(git -C "$repo_dir" describe --tags --abbrev=0 2> /dev/null || true)
@@ -111,7 +108,17 @@ if ! is_release "$version"; then
       sed -n 's#^[Ll]ocation: .*/tag/\([^/[:space:]]*\)[[:space:]]*$#\1#p' | head -n 1)
   fi
   if printf '%s' "$latest" | grep -Eq '^v[0-9]+(\.[0-9]+)+$'; then
-    next=$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
+    if [ "$version" = main ]; then
+      shown="$(small "$latest") (main)" rel=$latest
+    else
+      next=$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
+      shown="$(small "$latest") ➔ $(small "$next") ($version)" rel="$latest $next"
+    fi
   fi
 fi
-echo "${green}Done$reset$gray - $reset${cyan}claude-statusline $(small "$version")${next:+ ($(small "$next"))}$reset$gray installed, restart Claude Code to pick up the status line$reset"
+# the status line draws the first line on its last line, and the second (latest tag, next release)
+# in its place when there is one; no output line for it (the release checklist compares the plain
+# output word for word); scripts/statusline.sh stays the same file as the installed copy
+{ printf '%s\n' "$version"; [ -z "$rel" ] || printf '%s\n' "$rel"; } > "$tmp/statusline-version"
+cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
+echo "${green}Done$reset$gray - $reset${cyan}cc-stln $shown$reset$gray installed, \`/restart\` Claude Code to pick up the status line$reset"

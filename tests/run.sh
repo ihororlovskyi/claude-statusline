@@ -319,16 +319,22 @@ ic="$tmp/install-config"
 mkdir "$ic" || exit 1
 want=$(git -C .. describe --tags --always --dirty 2> /dev/null || echo "local clone")
 inst_out=$(CLAUDE_CONFIG_DIR="$ic" sh ../install.sh 2> /dev/null)
-check install-version-file "$(cat "$ic/statusline-version" 2>&1)" "$want"
+check install-version-file "$(head -n 1 "$ic/statusline-version" 2>&1)" "$want"
 check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "4 0"
-# a clone past its latest tag names the next patch release after the version
+# a clone past its latest tag shows that tag, the next patch release and the describe
 latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
-nx=""
-[ -n "$latest" ] && [ "$want" != "$latest" ] && nx=" ($(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }'))"
-check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^Done - claude-statusline \(.*\) installed,.*/\1/p')" "$want$nx"
+nx=$want
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
+check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^Done - cc-stln \(.*\) installed,.*/\1/p')" "$nx"
+nl=""
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nl="$latest $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')"
+check install-version-next "$(sed -n 2p "$ic/statusline-version")" "$nl"
 drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/statusline.sh" 2> /dev/null |
   tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'cc-stln .*')
+# a clone past its tag draws "<latest> ➔ <next>" from the second line instead
+[ -n "$nl" ] && want="next"
 case "$want" in
+  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]* ➔ ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
   *" "*) check install-version-drawn "$drawn" "" ;;
   *[!v0-9.]*) check install-version-drawn "$drawn" "cc-stln $want" ;;
   *) check install-version-drawn "${drawn%% *}" "cc-stln" ;;

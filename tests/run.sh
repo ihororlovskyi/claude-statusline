@@ -366,4 +366,16 @@ gl() { # <GITLAB_HOST> <host>
 }
 check gl-api-tokens "$(gl '' gitlab.com) | $(gl '' git.corp.example) | $(gl https://git.self.example/ git.self.example) | $(gl git.self.example git.self.example) | $(gl https://git.self.example git.corp.example)" \
   'api gitlab.com tok=abc | api git.corp.example tok=none | api git.self.example tok=abc | api git.self.example tok=abc | api git.corp.example tok=none'
+# pr_entry: an entry without a PR is refreshed after a minute on a feature branch; the default
+# branch and a branch with a PR wait 5 minutes. pr_fetch is a no-op, so only the stamp shows a refresh
+git init -q -b dev "$tmp/ttl" && git -C "$tmp/ttl" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/dev || exit 1
+{ sed -n '/^pr_store() {/,/^}/p' ../scripts/statusline.sh; sed -n '/^pr_entry() {/,/^}/p' ../scripts/statusline.sh; } > "$tmp/pr_entry.sh" || exit 1
+ttl() { # <branch> <age> <number> -> "fresh" when the entry was stamped again
+  sd="$tmp/ttl-state-$1-$2-$3" && mkdir "$sd" && then=$(( $(date +%s) - $2 )) &&
+    echo "acme/ttl $1 $then $3 $3" > "$sd/pr-cache" || exit 1
+  state_dir="$sd" pr_cache="$sd/pr-cache" sh -c '. "$1"; pr_fetch() { :; }; pr_entry acme/ttl "$2" "$3"' sh "$tmp/pr_entry.sh" "$1" "$tmp/ttl" || exit 1
+  [ "$(awk '{ print $3 }' "$sd/pr-cache")" = "$then" ] && echo kept || echo fresh
+}
+check pr-ttl "$(ttl feat 90 -) $(ttl feat 30 -) $(ttl feat 90 7) $(ttl main 90 -) $(ttl dev 90 -) $(ttl feat 400 7)" \
+  'fresh kept kept kept kept fresh'
 exit $fail

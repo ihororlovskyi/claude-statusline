@@ -1,13 +1,13 @@
 #!/bin/sh
-# Refreshes ~/.claude/usage-cache.json: the monthly spend behind the used: line of statusline.sh
+# Refreshes ~/.claude/cc-stln/usage-cache.json: the monthly spend behind the used: line of statusline.sh
 # (Enterprise/Team accounts) and the model-scoped weekly limits behind the lines under week
 # (Pro/Max). statusline.sh starts it in the background when the cache is older than 15 minutes.
 # macOS only: the OAuth token of Claude Code is read from the login keychain.
-# Every attempt leaves "<epoch> <result>" in statusline-state/usage-fetch (ok, http-403, no-token,
+# Every attempt leaves "<epoch> <result>" in cc-stln/state/usage-fetch (ok, http-403, no-token,
 # ...), never the token or the response, so a failure shows without running this by hand.
 claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-cache="$claude_dir/usage-cache.json"
-state_dir="$claude_dir/statusline-state"
+cache="$claude_dir/cc-stln/usage-cache.json"
+state_dir="$claude_dir/cc-stln/state"
 status="$state_dir/usage-fetch"
 now=$(date +%s)
 tmp=""

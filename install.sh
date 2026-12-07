@@ -1,6 +1,7 @@
 #!/bin/sh
-# Installs scripts/statusline.sh as cc-stln.sh, scripts/subagent-statusline.sh as cc-stln-subagent.sh and usage-fetch.sh
-# into ~/.claude, writes the installed version next to them and wires statusLine and subagentStatusLine in settings.json;
+# Installs scripts/statusline.sh as cc-stln.sh, scripts/subagent-statusline.sh as subagent.sh, usage-fetch.sh and
+# migrations.sh into ~/.claude/cc-stln, writes the installed version there, wires statusLine and subagentStatusLine in
+# settings.json and runs migrations.sh, which moves an older install from ~/.claude itself into cc-stln/;
 # turns off the footer PR badge in ~/.claude.json, as line 1 of the status line shows the PR.
 set -eu
 
@@ -8,8 +9,10 @@ REPO="ihororlovskyi/claude-statusline"
 BRANCH="${CLAUDE_STATUSLINE_BRANCH:-main}"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
+# every file of cc-stln lives here; settings.json and .claude.json belong to Claude Code
+DEST="$CLAUDE_DIR/cc-stln"
 # <file in scripts/>:<installed name>
-FILES="statusline.sh:cc-stln.sh subagent-statusline.sh:cc-stln-subagent.sh usage-fetch.sh:usage-fetch.sh"
+FILES="statusline.sh:cc-stln.sh subagent-statusline.sh:subagent.sh usage-fetch.sh:usage-fetch.sh migrations.sh:migrations.sh"
 
 # every step is a gray line ending in a green "success", the version line too, with a cyan name
 # and version, then a hint with /restart in the lavender Claude Code gives slash commands (256-color
@@ -50,15 +53,16 @@ dir_ref="'$(printf '%s' "$CLAUDE_DIR" | sed "s/'/'\\\\''/g")'"
 # built before any file is written, so an invalid settings.json stops the install with nothing changed;
 # refreshInterval re-renders an idle status line, so the session times keep moving; a value already set is kept
 # subagentStatusLine is back in Claude Code 2.1.339 (removed in 2.1.323), marked deprecated in favor of mods
-jq --arg main "bash $dir_ref/cc-stln.sh" --arg sub "bash $dir_ref/cc-stln-subagent.sh" \
+jq --arg main "bash $dir_ref/cc-stln/cc-stln.sh" --arg sub "bash $dir_ref/cc-stln/subagent.sh" \
   '.statusLine = {type: "command", command: $main, refreshInterval: (.statusLine.refreshInterval // 60)}
    | .subagentStatusLine = {type: "command", command: $sub}' \
   "$SETTINGS" > "$tmp/settings.json" ||
   { echo "error: $SETTINGS is not valid JSON, nothing was changed" >&2; exit 1; }
 
+mkdir -p "$DEST"
 for p in $FILES; do
   f=${p#*:}
-  target="$CLAUDE_DIR/$f"
+  target="$DEST/$f"
   if [ -f "$target" ] && ! cmp -s "$tmp/$f" "$target"; then
     cp "$target" "$target.bak"
     say "$target backed up to $target.bak"
@@ -130,6 +134,7 @@ fi
 # in its place when there is one; no output line for it (the release checklist compares the plain
 # output word for word); scripts/statusline.sh stays the same file as the installed cc-stln.sh
 { printf '%s\n' "$version"; [ -z "$rel" ] || printf '%s\n' "$rel"; } > "$tmp/statusline-version"
-cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
+cp "$tmp/statusline-version" "$DEST/version"
+sh "$DEST/migrations.sh"
 echo "${cyan}cc-stln $shown$reset$gray installed · $reset${green}success$reset"
 echo "${gray}use $cmd/restart$cmd_end in active claude-code session to pick up the updated statusline$reset"

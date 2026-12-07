@@ -65,6 +65,14 @@ ln -s "$tmp/sib" "$tmp/link-sib" && mkdir "$tmp/nogit" || exit 1
 # dir-* cases: a cwd in a subfolder of the scratch repo and in a worktree of another repo
 mkdir -p "$tmp/repo/sub/deep" && git -C "$tmp/detached" worktree add -q -b wt "$tmp/wt-tree" &&
   mkdir "$tmp/wt-tree/sub" || exit 1
+# repos-merged case: linked worktrees of "detached" whose branches have a merged PR in the cache:
+# a clean one, one with an untracked file, and one removed after the merge (kept in the state)
+D="$tmp/detached"
+git -C "$D" worktree add -q -b done "$tmp/wt-done" &&
+  git -C "$D" worktree add -q -b done2 "$tmp/wt-done-dirty" &&
+  touch "$tmp/wt-done-dirty/untracked" &&
+  git -C "$D" worktree add -q -b done3 "$tmp/wt-gone" &&
+  git -C "$D" worktree remove --force "$tmp/wt-gone" || exit 1
 mkdir "$tmp/bin" && printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/gh" && chmod +x "$tmp/bin/gh" &&
   cp "$tmp/bin/gh" "$tmp/bin/glab" || exit 1
 printf '#!/bin/sh\n[ "$*" = +%%s ] && [ -n "$FAKE_NOW" ] && exec echo "$FAKE_NOW"\nexec /bin/date "$@"\n' > "$tmp/bin/date" &&
@@ -118,6 +126,9 @@ gl:gitlab.example.com/grp/three feat3 $now - -
 gl:gitlab.example.com/grp/four main $now - -
 gl:gitlab.example.com/grp/five feat5 $now 4 merged
 gl:gitlab.example.com/grp/six feat6 $now ? ?
+acme/detached done $now 21 merged
+acme/detached done2 $now 22 merged
+acme/detached done3 $now 23 merged
 PRS
 printf '{"timestamp":%s000,"data":{"spend":{"used":{"amount_minor":12345,"exponent":2},"limit":{"amount_minor":50000,"exponent":2},"percent":25}}}\n' \
   "$(date +%s)" > "$tmp/cache-config/usage-cache.json"

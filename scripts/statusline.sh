@@ -46,7 +46,10 @@ mag="\033[0;35m"
 # " git:(<branch>) ✗" for the repo at $1
 git_label() {
   dirty=""
-  [ -n "$(git -C "$1" --no-optional-locks status --porcelain 2>/dev/null)" ] && dirty="\033[0;33m ✗"
+  # $3: dirty state a caller already knows (y or n); empty runs git status
+  d=${3:-}
+  [ -n "$d" ] || { [ -n "$(git -C "$1" --no-optional-locks status --porcelain 2>/dev/null)" ] && d=y || d=n; }
+  [ "$d" = y ] && dirty="\033[0;33m ✗"
   printf " \033[1;34mgit:(\033[0;31m%s\033[1;34m)$dirty\033[0m" "$2"
 }
 git_info=""
@@ -238,7 +241,8 @@ gl_pushed() {
 }
 # " · PR #N" of <owner/repo> <branch> <root> from the cache; a GitLab key (gl:...) gives
 # " · MR !N", or " · no MR" for a pushed branch the last check found none for
-pr_cached() {
+pr_entry() {
+  pr_n="" pr_s=""
   [ -n "$1" ] && [ -n "$2" ] || return
   line=""
   [ -f "$pr_cache" ] && line=$(LC_ALL=C awk -v s="$1" -v b="$2" '$1 == s && $2 == b { print; exit }' "$pr_cache")
@@ -255,16 +259,20 @@ pr_cached() {
       *) ( pr_fetch "$1" "$2" "$3" ) < /dev/null > /dev/null 2>&1 & ;;
     esac
   fi
+  pr_n=${7:-} pr_s=${8:-}
+}
+pr_cached() {
+  [ -n "$1" ] && [ -n "$2" ] || return
   case "$1" in
     gl:*)
-      if [ "${7:-}" = "-" ]; then
+      if [ "$pr_n" = "-" ]; then
         gl_pushed "$3" "$2" && printf " ${gray}· no MR\033[0m"
       else
-        pr_label "${7:-}" "${8:-}" MR "https://${1#gl:}/-/merge_requests/${7:-}" '!'
+        pr_label "$pr_n" "$pr_s" MR "https://${1#gl:}/-/merge_requests/$pr_n" '!'
       fi
       return ;;
   esac
-  pr_label "${7:-}" "${8:-}" "" "https://github.com/$1/pull/${7:-}"
+  pr_label "$pr_n" "$pr_s" "" "https://github.com/$1/pull/$pr_n"
 }
 
 cwd_root=$(git -C "$cwd" --no-optional-locks rev-parse --show-toplevel 2>/dev/null)
@@ -280,6 +288,7 @@ case "$cwd_slug" in gl:*) cwd_slug="" ;; esac
 if [ -n "$pr_number" ]; then
   pr_str=$(pr_label "$pr_number" "$pr_state" "$([ "$pr_kind" = mr ] && echo MR)" "$pr_url")
 elif [ -n "$branch" ]; then
+  pr_entry "$cwd_pslug" "$branch" "$cwd_root"
   pr_str=$(pr_cached "$cwd_pslug" "$branch" "$cwd_root")
 else
   pr_str=""
@@ -574,12 +583,21 @@ while IFS= read -r root; do
   name=${slug:-$(basename "$root")}
   [ -n "$slug" ] && [ "${slug%%/*}" = "${cwd_slug%%/*}" ] && name=${slug#*/}
   repo_pr=""
-  [ -n "$br" ] && repo_pr=$(pr_cached "$pslug" "$br" "$root")
+  pr_n="" pr_s=""
+  [ -n "$br" ] && { pr_entry "$pslug" "$br" "$root"; repo_pr=$(pr_cached "$pslug" "$br" "$root"); }
   # a linked worktree has a git dir apart from the common one; its folder name tells it from the main checkout
   wt=""
-  [ "$gd_a" != "$gd_c" ] &&
+  dirty_wt=""
+  if [ "$gd_a" != "$gd_c" ]; then
+    [ -n "$(git -C "$root" --no-optional-locks status --porcelain 2>/dev/null)" ] && dirty_wt=y || dirty_wt=n
+    # finished work: the PR or MR of the branch is merged and the worktree has nothing left
+    # uncommitted, so the row is gone (a dirty tree keeps it; a removed folder never got here)
+    if [ "$pr_s" = merged ] && [ "$dirty_wt" = n ]; then
+      continue
+    fi
     wt=$(printf " ${gray}wt:\033[0m$cyan%s\033[0m" "$(basename "$root")")
-  printf "${gray}↳\033[0m  $cyan%s\033[0m%s%s%s\n" "$name" "$wt" "$(git_label "$root" "$label")" "$repo_pr"
+  fi
+  printf "${gray}↳\033[0m  $cyan%s\033[0m%s%s%s\n" "$name" "$wt" "$(git_label "$root" "$label" "$dirty_wt")" "$repo_pr"
 done <<EOF
 $roots
 EOF

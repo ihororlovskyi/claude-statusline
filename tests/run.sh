@@ -227,7 +227,7 @@ for f in cases/*.json; do
   # the rest: bar measures today's date against the billing month, so its text and the padding that
   # right-aligns the version are masked; the version itself (name, color, digits) stays in the snapshot
   actual=$(printf '%s' "$payload" | env ${cols:+COLUMNS="$cols"} CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" FAKE_NOW=1792497600 "$shell" "../scripts/$script" |
-    sed -E -e "s/(rest:).*($esc\\[0;36mclaude-statusline.*)/\\1 <date-dependent> \\2/" -e t -e 's/(rest:).*/\1 <date-dependent>/')
+    sed -E -e "s/(rest:).*($esc\\[0;36mcc-stln.*)/\\1 <date-dependent> \\2/" -e t -e 's/(rest:).*/\1 <date-dependent>/')
   case "$name" in
     limits-*) actual=$(printf '%s\nrate-limits: %s' "$actual" "$(cat "$limits" 2>/dev/null || echo none)") ;;
   esac
@@ -319,14 +319,25 @@ ic="$tmp/install-config"
 mkdir "$ic" || exit 1
 want=$(git -C .. describe --tags --always --dirty 2> /dev/null || echo "local clone")
 inst_out=$(CLAUDE_CONFIG_DIR="$ic" sh ../install.sh 2> /dev/null)
-check install-version-file "$(cat "$ic/statusline-version" 2>&1)" "$want"
+check install-version-file "$(head -n 1 "$ic/statusline-version" 2>&1)" "$want"
 check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "4 0"
+# a clone past its latest tag shows that tag, the next patch release and the describe
+latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
+nx=$want
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
+check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^Done - cc-stln \(.*\) installed,.*/\1/p')" "$nx"
+nl=""
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nl="$latest $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')"
+check install-version-next "$(sed -n 2p "$ic/statusline-version")" "$nl"
 drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/statusline.sh" 2> /dev/null |
-  tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'claude-statusline .*')
+  tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'cc-stln .*')
+# a clone past its tag draws "<latest> ➔ <next>" from the second line instead
+[ -n "$nl" ] && want="next"
 case "$want" in
+  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]* ➔ ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
   *" "*) check install-version-drawn "$drawn" "" ;;
-  *[!v0-9.]*) check install-version-drawn "$drawn" "claude-statusline $want" ;;
-  *) check install-version-drawn "${drawn%% *}" "claude-statusline" ;;
+  *[!v0-9.]*) check install-version-drawn "$drawn" "cc-stln $want" ;;
+  *) check install-version-drawn "${drawn%% *}" "cc-stln" ;;
 esac
 # gl_api (the glab call of the GitLab merge request lookup): an environment token reaches only
 # gitlab.com and GITLAB_HOST (with or without a scheme); any other host gets none

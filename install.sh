@@ -25,7 +25,9 @@ trap 'rm -rf "$tmp"' EXIT
 
 # local clone: `sh install.sh` copies files from scripts/; piped from curl: download
 repo_dir=$(cd "$(dirname "$0")" 2> /dev/null && pwd || echo "")
+clone=""
 if [ -n "$repo_dir" ] && [ -f "$repo_dir/install.sh" ] && [ -f "$repo_dir/scripts/statusline.sh" ]; then
+  clone=1
   for f in $FILES; do cp "$repo_dir/scripts/$f" "$tmp/$f"; done
   # the tag, or how far the clone is past it (v0.0.10-2-gabc1234-dirty)
   version=$(git -C "$repo_dir" describe --tags --always --dirty 2> /dev/null || echo "local clone")
@@ -59,11 +61,6 @@ for f in $FILES; do
   say "installed $target"
 done
 
-# the status line draws this on its last line: one line, no new output (the release checklist
-# compares the plain output word for word); scripts/statusline.sh stays the same file as the installed copy
-printf '%s\n' "$version" > "$tmp/statusline-version"
-cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
-
 # the backup is made only when the file changes, so a rerun keeps the one from before the install
 if cmp -s "$tmp/settings.json" "$SETTINGS"; then
   say "$SETTINGS is already set up"
@@ -87,11 +84,41 @@ elif ! jq -e '.prStatusFooterEnabled == false' "$GLOBAL" > /dev/null 2>&1; then
 else
   say "prStatusFooterEnabled is already false in $GLOBAL"
 fi
-# on a terminal a release version is drawn small after the name (v0.0.22 as ᵛ⁰·⁰·²²); anything
-# else (a branch, a describe of a clone) stays as it is
-shown=$version
-if [ -n "$cyan" ] && printf '%s' "$version" | grep -Eq '^v?[0-9]+(\.[0-9]+)*$'; then
-  shown=$(printf '%s' "$version" | sed -e 's/^v/ᵛ/' -e 's/0/⁰/g' -e 's/1/¹/g' -e 's/2/²/g' -e 's/3/³/g' -e 's/4/⁴/g' \
-    -e 's/5/⁵/g' -e 's/6/⁶/g' -e 's/7/⁷/g' -e 's/8/⁸/g' -e 's/9/⁹/g' -e 's/\./·/g')
+is_release() { printf '%s' "$1" | grep -Eq '^v?[0-9]+(\.[0-9]+)*$'; }
+# on a terminal a release version is drawn small (v0.0.22 as ᵛ⁰·⁰·²²); anything else (a branch, a
+# describe of a clone) stays as it is
+small() {
+  if [ -n "$cyan" ] && is_release "$1"; then
+    printf '%s' "$1" | sed -e 's/^v/ᵛ/' -e 's/0/⁰/g' -e 's/1/¹/g' -e 's/2/²/g' -e 's/3/³/g' -e 's/4/⁴/g' \
+      -e 's/5/⁵/g' -e 's/6/⁶/g' -e 's/7/⁷/g' -e 's/8/⁸/g' -e 's/9/⁹/g' -e 's/\./·/g'
+  else
+    printf '%s' "$1"
+  fi
+}
+# a branch or a clone past its tag shows the latest tag and what it came from: main as
+# "v0.0.27 (main)", any other branch or a clone describe as "v0.0.27 ➔ v0.0.28 (<branch>)", the patch
+# after it being the release it would become. The latest tag comes from the clone's own tags, else the
+# redirect of releases/latest; when it is unknown, the version shows as it is
+shown=$(small "$version") rel=""
+if ! is_release "$version"; then
+  if [ -n "$clone" ]; then
+    latest=$(git -C "$repo_dir" describe --tags --abbrev=0 2> /dev/null || true)
+  else
+    latest=$(curl -fsSI "https://github.com/$REPO/releases/latest" 2> /dev/null |
+      sed -n 's#^[Ll]ocation: .*/tag/\([^/[:space:]]*\)[[:space:]]*$#\1#p' | head -n 1)
+  fi
+  if printf '%s' "$latest" | grep -Eq '^v[0-9]+(\.[0-9]+)+$'; then
+    if [ "$version" = main ]; then
+      shown="$(small "$latest") (main)" rel=$latest
+    else
+      next=$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
+      shown="$(small "$latest") ➔ $(small "$next") ($version)" rel="$latest $next"
+    fi
+  fi
 fi
-echo "${green}Done$reset$gray - $reset${cyan}claude-statusline $shown$reset$gray installed, restart Claude Code to pick up the status line$reset"
+# the status line draws the first line on its last line, and the second (latest tag, next release)
+# in its place when there is one; no output line for it (the release checklist compares the plain
+# output word for word); scripts/statusline.sh stays the same file as the installed copy
+{ printf '%s\n' "$version"; [ -z "$rel" ] || printf '%s\n' "$rel"; } > "$tmp/statusline-version"
+cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
+echo "${green}Done$reset$gray - $reset${cyan}cc-stln $shown$reset$gray installed, \`/restart\` Claude Code to pick up the status line$reset"

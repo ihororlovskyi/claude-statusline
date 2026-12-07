@@ -146,13 +146,13 @@ remote_slug() {
     sed -e 's/\.git$//' -e '/^gl:[^/]*$/d'
 }
 
-# " · PR #N" for a PR number and state; state words follow pr.review_state, plus merged/closed.
-# Colors follow the footer badge: gray "PR", the number yellow while waiting for review.
+# " · PR #N" for a PR number and state; the word is draft, merged, closed, or ready for any other
+# (open) state. Colors follow the footer badge: gray "PR", the number yellow while waiting for review.
 # With a URL as the fourth argument "#N" is an OSC 8 hyperlink (a terminal without support drops it);
 # the fifth argument replaces the "#" ("!" for a GitLab MR)
 pr_label() {
   case "$1" in ''|*[!0-9]*) return ;; esac
-  mark=${5:-#} col=33 suffix=""
+  mark=${5:-#} col=33 suffix=" ready"
   case "$2" in
     approved) col=32 ;;
     changes_requested) col=31 ;;
@@ -1339,15 +1339,17 @@ esac
 
 exit 0
 } | {
-  # The installed version, right-aligned on the last line. install.sh writes the version it prints
-  # to <config dir>/statusline-version (one line); a missing, empty or invalid file draws nothing.
+  # The installed version, right-aligned on the last line. install.sh writes the version to
+  # <config dir>/statusline-version, and for a branch or a clone past its tag a second line
+  # "<latest tag> [<next release>]", drawn instead as "v0.0.27 ➔ v0.0.28" (main: "v0.0.27");
+  # a missing, empty or invalid first line draws nothing, an invalid second line is ignored.
   # Only builtins run here: the one process is the subshell of the pipeline. LC_ALL=C makes
   # [A-Za-z] and the length byte-wise whatever the locale of the terminal.
   LC_ALL=C
   esc=$'\033' bel=$'\007'
-  ver=""
+  ver="" rel=""
   vf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline-version"
-  [ -f "$vf" ] && read -r ver 2> /dev/null < "$vf"
+  [ -f "$vf" ] && { read -r ver; read -r rel; } 2> /dev/null < "$vf"
   case "$ver" in ''|*[!A-Za-z0-9._-]*) ver="" ;; esac
   [ "${#ver}" -gt 60 ] && ver=""
   last="" n=0
@@ -1358,22 +1360,34 @@ exit 0
   done
   if [ "$n" -gt 0 ] && [ -n "$ver" ]; then
     # a release (v0.0.24, 0.0.24) is drawn small, as install.sh does on a terminal, keeping a leading v
-    # as small ᵛ; anything else as it is
-    shown=$ver vp=""
-    vv=${ver#v}
-    [ "$vv" != "$ver" ] && vp="ᵛ"
-    case "$vv" in
-      ''|*[!0-9.]*|.*|*.|*..*) ;;
-      *)
-        shown=${vv//0/⁰} shown=${shown//1/¹} shown=${shown//2/²} shown=${shown//3/³} shown=${shown//4/⁴}
-        shown=${shown//5/⁵} shown=${shown//6/⁶} shown=${shown//7/⁷} shown=${shown//8/⁸} shown=${shown//9/⁹}
-        shown=$vp${shown//./·}
-        # the small v is one column wide too, but its three bytes must not be counted
-        ver=${vp:+v}$vv ;;
+    # as small ᵛ (sm, its width smw: every character is one column, the small v too, though three
+    # bytes); anything else as it is, and the function fails
+    small() {
+      sm=$1 smw=${#1} sv=${1#v} sp=""
+      [ "$sv" != "$1" ] && sp="ᵛ"
+      case "$sv" in ''|*[!0-9.]*|.*|*.|*..*) return 1 ;; esac
+      sm=${sv//0/⁰} sm=${sm//1/¹} sm=${sm//2/²} sm=${sm//3/³} sm=${sm//4/⁴}
+      sm=${sm//5/⁵} sm=${sm//6/⁶} sm=${sm//7/⁷} sm=${sm//8/⁸} sm=${sm//9/⁹}
+      sm=$sp${sm//./·}
+    }
+    small "$ver"
+    shown=$sm vw=$smw
+    # the latest tag and the release a branch would become, both v-prefixed releases
+    case "$rel" in *[!v0-9.\ ]*) rel="" ;; esac
+    [ "${#rel}" -gt 60 ] && rel=""
+    rl=${rel%% *} rn=""
+    [ "$rl" != "$rel" ] && rn=${rel#* }
+    case "$rl" in
+      v?*)
+        if small "$rl"; then
+          shown=$sm vw=$smw
+          case "$rn" in
+            v?*) small "$rn" && shown="$shown ➔ $sm" vw=$(( vw + 3 + smw )) ;;
+          esac
+        fi ;;
     esac
-    # every character of the shown version is one column wide, so its width is that of the source
-    vw=$(( 18 + ${#ver} ))
-    tag="$esc[0;36mclaude-statusline $shown$esc[0m"
+    vw=$(( 8 + vw ))
+    tag="$esc[0;36mcc-stln $shown$esc[0m"
     gap="  "
     case "$COLUMNS" in
       ''|*[!0-9]*) ;;

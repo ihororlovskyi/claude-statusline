@@ -267,6 +267,13 @@ pr_cached() {
   pr_label "${7:-}" "${8:-}" "" "https://github.com/$1/pull/${7:-}"
 }
 
+# true when the cache holds a merged PR or MR for <owner/repo or gl:key> <branch>; pr_cached has
+# already stamped and refreshed the entry, so this adds no network call
+pr_merged() {
+  [ -f "$pr_cache" ] && [ -n "$1" ] &&
+    [ -n "$(LC_ALL=C awk -v s="$1" -v b="$2" '$1 == s && $2 == b && $5 == "merged" { print "y"; exit }' "$pr_cache")" ]
+}
+
 cwd_root=$(git -C "$cwd" --no-optional-locks rev-parse --show-toplevel 2>/dev/null)
 # the repo root, so a cd into a subdir keeps the repo name; a worktree shows its own dir
 dir=$(basename "${cwd_root:-$cwd}")
@@ -577,8 +584,15 @@ while IFS= read -r root; do
   [ -n "$br" ] && repo_pr=$(pr_cached "$pslug" "$br" "$root")
   # a linked worktree has a git dir apart from the common one; its folder name tells it from the main checkout
   wt=""
-  [ "$gd_a" != "$gd_c" ] &&
+  if [ "$gd_a" != "$gd_c" ]; then
+    # finished work: the PR or MR of the branch is merged and the worktree has nothing left
+    # uncommitted, so the row is gone (a dirty tree keeps it; a removed folder never got here)
+    if [ -n "$br" ] && pr_merged "$pslug" "$br" &&
+       [ -z "$(git -C "$root" --no-optional-locks status --porcelain 2>/dev/null | head -n 1)" ]; then
+      continue
+    fi
     wt=$(printf " ${gray}wt:\033[0m$cyan%s\033[0m" "$(basename "$root")")
+  fi
   printf "${gray}↳\033[0m  $cyan%s\033[0m%s%s%s\n" "$name" "$wt" "$(git_label "$root" "$label")" "$repo_pr"
 done <<EOF
 $roots

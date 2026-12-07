@@ -30,15 +30,17 @@ jobs:
           mkdir -p "$CLAUDE_CONFIG_DIR"
           echo '{"theme":"dark"}' > "$CLAUDE_CONFIG_DIR/settings.json"
           sh install.sh
-          echo '# changed' >> "$CLAUDE_CONFIG_DIR/statusline.sh"
+          echo '# changed' >> "$CLAUDE_CONFIG_DIR/cc-stln.sh"
           echo '{"numStartups":1,"prStatusFooterEnabled":true}' > "$CLAUDE_CONFIG_DIR/.claude.json"
           sh install.sh
-          grep -q '^# changed$' "$CLAUDE_CONFIG_DIR/statusline.sh.bak"
-          cmp scripts/statusline.sh "$CLAUDE_CONFIG_DIR/statusline.sh"
+          grep -q '^# changed$' "$CLAUDE_CONFIG_DIR/cc-stln.sh.bak"
+          cmp scripts/statusline.sh "$CLAUDE_CONFIG_DIR/cc-stln.sh"
+          cmp scripts/subagent-statusline.sh "$CLAUDE_CONFIG_DIR/cc-stln-subagent.sh"
           # the version the status line draws on its last line: one line, the one install.sh prints
           [ "$(head -n 1 "$CLAUDE_CONFIG_DIR/statusline-version")" = "$(git describe --tags --always --dirty)" ]
           settings="$CLAUDE_CONFIG_DIR/settings.json"
           jq -e '.statusLine.type == "command" and .statusLine.refreshInterval == 60' "$settings"
+          jq -e '.subagentStatusLine.command | endswith("/cc-stln-subagent.sh")' "$settings"
           jq -e '.prStatusFooterEnabled == false and .numStartups == 1' "$CLAUDE_CONFIG_DIR/.claude.json"
           jq -e '. == {"theme":"dark"}' "$settings.bak"
           sh -c "$(jq -r .statusLine.command "$settings")" < tests/cases/pro-full.json | grep -q .
@@ -49,5 +51,5 @@ jobs:
           mkdir -p "$CLAUDE_CONFIG_DIR"
           printf '{' > "$CLAUDE_CONFIG_DIR/settings.json"
           sh install.sh && exit 1
-          [ ! -e "$CLAUDE_CONFIG_DIR/statusline.sh" ] && [ "$(cat "$CLAUDE_CONFIG_DIR/settings.json")" = "{" ]
+          [ ! -e "$CLAUDE_CONFIG_DIR/cc-stln.sh" ] && [ "$(cat "$CLAUDE_CONFIG_DIR/settings.json")" = "{" ]
 

@@ -320,16 +320,16 @@ mkdir "$ic" || exit 1
 want=$(git -C .. describe --tags --always --dirty 2> /dev/null || echo "local clone")
 inst_out=$(CLAUDE_CONFIG_DIR="$ic" sh ../install.sh 2> /dev/null)
 check install-version-file "$(head -n 1 "$ic/statusline-version" 2>&1)" "$want"
-check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "5 0"
+check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "6 0"
 # a clone past its latest tag shows that tag, the next patch release and the describe
 latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
 nx=$want
 [ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ cc-stln $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
-check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^cc-stln \(.*\) installed · Done$/\1/p')" "$nx"
+check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^cc-stln \(.*\) installed · success$/\1/p')" "$nx"
 nl=""
 [ -n "$latest" ] && [ "$want" != "$latest" ] && nl="$latest $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')"
 check install-version-next "$(sed -n 2p "$ic/statusline-version")" "$nl"
-drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/statusline.sh" 2> /dev/null |
+drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/cc-stln.sh" 2> /dev/null |
   tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'cc-stln .*')
 # a clone past its tag draws "<latest> ➔ <next>" from the second line instead
 [ -n "$nl" ] && want="next"

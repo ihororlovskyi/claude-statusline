@@ -161,9 +161,9 @@ pr_label() {
     closed) col=90 suffix=" closed" ;;
   esac
   if [ -n "${4:-}" ]; then
-    printf " ${gray}· %s\033[0m \033[0;%sm\033]8;;%s\007%s%s\033]8;;\007%s\033[0m" "${3:-PR}" "$col" "$4" "$mark" "$1" "$suffix"
+    printf " ${gray}·\033[0m \033[0;%sm\033]8;;%s\007%s %s%s%s\033]8;;\007\033[0m" "$col" "$4" "${3:-PR}" "$mark" "$1" "$suffix"
   else
-    printf " ${gray}· %s\033[0m \033[0;%sm%s%s%s\033[0m" "${3:-PR}" "$col" "$mark" "$1" "$suffix"
+    printf " ${gray}·\033[0m \033[0;%sm%s %s%s%s\033[0m" "$col" "${3:-PR}" "$mark" "$1" "$suffix"
   fi
 }
 

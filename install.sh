@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs statusline.sh and usage-fetch.sh into ~/.claude, writes the installed version next to them and wires statusLine in settings.json (Claude Code 2.1.323+ has no subagentStatusLine);
+# Installs scripts/statusline.sh as cc-stln.sh, scripts/subagent-statusline.sh as cc-stln-subagent.sh and usage-fetch.sh
+# into ~/.claude, writes the installed version next to them and wires statusLine and subagentStatusLine in settings.json;
 # turns off the footer PR badge in ~/.claude.json, as line 1 of the status line shows the PR.
 set -eu
 
@@ -7,9 +8,10 @@ REPO="ihororlovskyi/claude-statusline"
 BRANCH="${CLAUDE_STATUSLINE_BRANCH:-main}"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
-FILES="statusline.sh usage-fetch.sh"
+# <file in scripts/>:<installed name>
+FILES="statusline.sh:cc-stln.sh subagent-statusline.sh:cc-stln-subagent.sh usage-fetch.sh:usage-fetch.sh"
 
-# every step is a gray line ending in a green "Success", the last one in a green "Done" with a cyan name
+# every step is a gray line ending in a green "success", the version line too, with a cyan name
 # and version, then a hint with /restart in the lavender Claude Code gives slash commands (256-color
 # 147: Terminal.app has no 24-bit color) on a terminal (NO_COLOR turns it off); logs and CI get plain text
 gray="" cyan="" green="" reset="" cmd="" cmd_end=""
@@ -17,7 +19,7 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   gray=$(printf '\033[90m') cyan=$(printf '\033[36m') green=$(printf '\033[32m') reset=$(printf '\033[0m')
   cmd=$(printf '\033[38;5;147m') cmd_end="$reset$gray"
 fi
-say() { echo "$gray$* · $reset${green}Success$reset"; }
+say() { echo "$gray$* · $reset${green}success$reset"; }
 
 command -v jq > /dev/null 2>&1 || { echo "error: jq is required (brew install jq)" >&2; exit 1; }
 
@@ -30,14 +32,14 @@ repo_dir=$(cd "$(dirname "$0")" 2> /dev/null && pwd || echo "")
 clone=""
 if [ -n "$repo_dir" ] && [ -f "$repo_dir/install.sh" ] && [ -f "$repo_dir/scripts/statusline.sh" ]; then
   clone=1
-  for f in $FILES; do cp "$repo_dir/scripts/$f" "$tmp/$f"; done
+  for p in $FILES; do cp "$repo_dir/scripts/${p%%:*}" "$tmp/${p#*:}"; done
   # the tag, or how far the clone is past it (v0.0.10-2-gabc1234-dirty)
   version=$(git -C "$repo_dir" describe --tags --always --dirty 2> /dev/null || echo "local clone")
 else
   # the release asset has its tag here, a raw install.sh the branch it came from
   version=$BRANCH
-  for f in $FILES; do
-    curl -fsSL "https://raw.githubusercontent.com/$REPO/$BRANCH/scripts/$f" -o "$tmp/$f"
+  for p in $FILES; do
+    curl -fsSL "https://raw.githubusercontent.com/$REPO/$BRANCH/scripts/${p%%:*}" -o "$tmp/${p#*:}"
   done
 fi
 
@@ -47,12 +49,15 @@ dir_ref="'$(printf '%s' "$CLAUDE_DIR" | sed "s/'/'\\\\''/g")'"
 [ "$CLAUDE_DIR" = "$HOME/.claude" ] && dir_ref="~/.claude"
 # built before any file is written, so an invalid settings.json stops the install with nothing changed;
 # refreshInterval re-renders an idle status line, so the session times keep moving; a value already set is kept
-jq --arg main "bash $dir_ref/statusline.sh" \
-  '.statusLine = {type: "command", command: $main, refreshInterval: (.statusLine.refreshInterval // 60)}' \
+# subagentStatusLine is back in Claude Code 2.1.339 (removed in 2.1.323), marked deprecated in favor of mods
+jq --arg main "bash $dir_ref/cc-stln.sh" --arg sub "bash $dir_ref/cc-stln-subagent.sh" \
+  '.statusLine = {type: "command", command: $main, refreshInterval: (.statusLine.refreshInterval // 60)}
+   | .subagentStatusLine = {type: "command", command: $sub}' \
   "$SETTINGS" > "$tmp/settings.json" ||
   { echo "error: $SETTINGS is not valid JSON, nothing was changed" >&2; exit 1; }
 
-for f in $FILES; do
+for p in $FILES; do
+  f=${p#*:}
   target="$CLAUDE_DIR/$f"
   if [ -f "$target" ] && ! cmp -s "$tmp/$f" "$target"; then
     cp "$target" "$target.bak"
@@ -120,8 +125,8 @@ if ! is_release "$version"; then
 fi
 # the status line draws the first line on its last line, and the second (latest tag, next release)
 # in its place when there is one; no output line for it (the release checklist compares the plain
-# output word for word); scripts/statusline.sh stays the same file as the installed copy
+# output word for word); scripts/statusline.sh stays the same file as the installed cc-stln.sh
 { printf '%s\n' "$version"; [ -z "$rel" ] || printf '%s\n' "$rel"; } > "$tmp/statusline-version"
 cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
-echo "${cyan}cc-stln $shown$reset$gray installed · $reset${green}Done$reset"
+echo "${cyan}cc-stln $shown$reset$gray installed · $reset${green}success$reset"
 echo "${gray}use $cmd/restart$cmd_end in active claude-code session to pick up the updated statusline$reset"

@@ -9,11 +9,13 @@ CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
 FILES="statusline.sh usage-fetch.sh"
 
-# gray text, a green "Done" and a cyan name and version on a terminal (NO_COLOR turns it off);
-# logs and CI get plain text
-gray="" cyan="" green="" reset=""
+# gray text, a green "Done", a cyan name and version and /restart in the lavender Claude Code
+# gives slash commands (256-color 147: Terminal.app has no 24-bit color) on a terminal (NO_COLOR
+# turns it off); logs and CI get plain text with the command in backticks
+gray="" cyan="" green="" reset="" cmd="\`" cmd_end="\`"
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   gray=$(printf '\033[90m') cyan=$(printf '\033[36m') green=$(printf '\033[32m') reset=$(printf '\033[0m')
+  cmd=$(printf '\033[38;5;147m') cmd_end="$reset$gray"
 fi
 say() { echo "$gray$*$reset"; }
 
@@ -121,4 +123,4 @@ fi
 # output word for word); scripts/statusline.sh stays the same file as the installed copy
 { printf '%s\n' "$version"; [ -z "$rel" ] || printf '%s\n' "$rel"; } > "$tmp/statusline-version"
 cp "$tmp/statusline-version" "$CLAUDE_DIR/statusline-version"
-echo "${green}Done$reset$gray - $reset${cyan}cc-stln $shown$reset$gray installed, \`/restart\` Claude Code to pick up the status line$reset"
+echo "${green}Done$reset$gray - $reset${cyan}cc-stln $shown$reset$gray installed, $cmd/restart$cmd_end Claude Code to pick up the status line$reset"

@@ -10,7 +10,7 @@ Custom status line for Claude Code: `scripts/statusline.sh` renders the main sta
 | `scripts/subagent-statusline.sh` | Agent panel rows, same dependencies; installed as `cc-stln/subagent.sh` |
 | `scripts/migrations.sh` | Moves an install of v0.0.28 or older into `cc-stln/`; run by `install.sh`, idempotent |
 | `scripts/usage-fetch.sh` | Writes the cache of the `used:` line (monthly spend) and of the model lines under `week`; macOS, `security` + `curl` + `jq` |
-| `install.sh` | Installer: puts `cc-stln.sh`, `subagent.sh`, `usage-fetch.sh` and `migrations.sh` into `~/.claude/cc-stln/` (`FILES` pairs `<scripts/ name>:<installed name>`), writes the version to `cc-stln/version` next to them, runs `migrations.sh`, sets `statusLine` and `subagentStatusLine` in `settings.json` and `prStatusFooterEnabled: false` in the global config via `jq` |
+| `install.sh` | Installer: puts `cc-stln.sh`, `subagent.sh`, `usage-fetch.sh` and `migrations.sh` into `~/.claude/cc-stln/` (`FILES` pairs `<scripts/ name>:<installed name>`), writes the version to `cc-stln/version` next to them, runs `migrations.sh`, sets `statusLine` and `subagentStatusLine` in `settings.json` and turns an explicit `prStatusFooterEnabled: false` in the global config into `true` via `jq` (until v0.0.29 it set `false`; with the badge on the payload carries `pr`) |
 | `README.md` | User-facing documentation |
 | `tests/run.sh` | Snapshot tests for both scripts, see Verifying changes |
 

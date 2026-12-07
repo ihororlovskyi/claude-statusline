@@ -321,6 +321,11 @@ want=$(git -C .. describe --tags --always --dirty 2> /dev/null || echo "local cl
 inst_out=$(CLAUDE_CONFIG_DIR="$ic" sh ../install.sh 2> /dev/null)
 check install-version-file "$(cat "$ic/statusline-version" 2>&1)" "$want"
 check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "4 0"
+# a clone past its latest tag names the next patch release after the version
+latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
+nx=""
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nx=" ($(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }'))"
+check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^Done - claude-statusline \(.*\) installed,.*/\1/p')" "$want$nx"
 drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "$ic/statusline.sh" 2> /dev/null |
   tail -n 1 | sed "s/$esc\\[[0-9;]*m//g" | grep -o 'cc-stln .*')
 case "$want" in

@@ -52,7 +52,7 @@ An existing `subagentStatusLine` key is left as it is (Claude Code 2.1.323+ igno
 
 - turns off the PR badge in the prompt footer, as the status line shows the PR itself: sets `"prStatusFooterEnabled": false` in `~/.claude.json` (`$CLAUDE_CONFIG_DIR/.claude.json` when it is set; previous file saved as `.claude.json.bak`, other keys are kept). A missing file is not created, the installer only warns. To bring the badge back, turn on **Show PR status footer** in `/config`.
 
-The last line names what was installed: the release tag (`Done - claude-statusline v0.0.11 installed, ...`), or for a clone `git describe` of it (`v0.0.11-2-gabc1234-dirty`). On a terminal the output is gray, `Done` green, and the name and version cyan, a release version drawn small after the name (`claude-statusline ᵛ⁰·⁰·¹¹`); piped output and `NO_COLOR` get plain text.
+The last line names what was installed: the release tag (`Done - claude-statusline v0.0.11 installed, ...`), or for a clone `git describe` of it (`v0.0.11-2-gabc1234-dirty`). A branch or a clone past its tag also names, in parentheses, the release it would become: the patch after the latest tag (`claude-statusline my-branch (v0.0.12)`), none when the latest tag cannot be read. On a terminal the output is gray, `Done` green, and the name and version cyan, a release version drawn small after the name (`claude-statusline ᵛ⁰·⁰·¹¹`); piped output and `NO_COLOR` get plain text.
 
 Restart Claude Code afterwards. `CLAUDE_CONFIG_DIR` is respected.
 

@@ -227,7 +227,7 @@ for f in cases/*.json; do
   # the rest: bar measures today's date against the billing month, so its text and the padding that
   # right-aligns the version are masked; the version itself (name, color, digits) stays in the snapshot
   actual=$(printf '%s' "$payload" | env ${cols:+COLUMNS="$cols"} CLAUDE_CONFIG_DIR="$config" HOME="$home" LC_ALL="$lc" FAKE_NOW=1792497600 "$shell" "../scripts/$script" |
-    sed -E -e "s/(rest:).*($esc\\[0;36mclaude-statusline.*)/\\1 <date-dependent> \\2/" -e t -e 's/(rest:).*/\1 <date-dependent>/')
+    sed -E -e "s/(rest:).*($esc\\[0;36mcc-stln.*)/\\1 <date-dependent> \\2/" -e t -e 's/(rest:).*/\1 <date-dependent>/')
   case "$name" in
     limits-*) actual=$(printf '%s\nrate-limits: %s' "$actual" "$(cat "$limits" 2>/dev/null || echo none)") ;;
   esac

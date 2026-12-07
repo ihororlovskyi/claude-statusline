@@ -122,11 +122,12 @@ if ! is_release "$version"; then
     if [ "$version" = main ]; then
       shown="$(small "$latest") (main)" rel=$latest
     else
-      # the next patch is not tagged yet: a release candidate (-rc, small ⁻ʳᶜ on a terminal)
-      rc="-rc"
-      [ -n "$cyan" ] && rc="⁻ʳᶜ"
+      # the next patch is not tagged yet: a release candidate, "rc-" first and no v (small ʳᶜ⁻ on a
+      # terminal), as the status line corner draws it
+      rc="rc-"
+      [ -n "$cyan" ] && rc="ʳᶜ⁻"
       next=$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
-      shown="$(small "$latest")$reset$gray ➔ $reset${cyan}cc-stln $(small "$next")$rc ($version)" rel="$latest $next"
+      shown="$(small "$latest")$reset$gray ➔ $reset${cyan}cc-stln $rc$(small "${next#v}") ($version)" rel="$latest $next"
     fi
   fi
 fi

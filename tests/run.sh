@@ -349,7 +349,7 @@ drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "
 # a clone past its tag draws "rc-<next>" from the second line instead
 [ -n "$nl" ] && want="next"
 case "$want" in
-  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ʳᶜ⁻[⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
+  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ʳᶜ [⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
   *" "*) check install-version-drawn "$drawn" "" ;;
   *[!v0-9.]*) check install-version-drawn "$drawn" "cc-stln $want" ;;
   *) check install-version-drawn "${drawn%% *}" "cc-stln" ;;

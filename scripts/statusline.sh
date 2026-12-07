@@ -1351,7 +1351,7 @@ exit 0
   # The installed version, right-aligned on the last line. install.sh writes the version to
   # <config dir>/cc-stln/version, and for a branch or a clone past its tag a second line
   # "<latest tag> [<next release>]", drawn instead as the next release with an rc mark first,
-  # "rc-0.0.28" small, no v (main: "v0.0.27");
+  # "rc 0.0.28" small (ʳᶜ ⁰·⁰·²⁸), no v (main: "v0.0.27");
   # a missing, empty or invalid first line draws nothing, an invalid second line is ignored.
   # Only builtins run here: the one process is the subshell of the pipeline. LC_ALL=C makes
   # [A-Za-z] and the length byte-wise whatever the locale of the terminal.
@@ -1391,9 +1391,9 @@ exit 0
       v?*)
         if small "$rl"; then
           shown=$sm vw=$smw
-          # ʳᶜ⁻: three columns
+          # "ʳᶜ ": three columns
           case "$rn" in
-            v?*) small "${rn#v}" && shown="ʳᶜ⁻$sm" vw=$(( smw + 3 )) ;;
+            v?*) small "${rn#v}" && shown="ʳᶜ $sm" vw=$(( smw + 3 )) ;;
           esac
         fi ;;
     esac

@@ -119,7 +119,7 @@ if ! is_release "$version"; then
       shown="$(small "$latest") (main)" rel=$latest
     else
       next=$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
-      shown="$(small "$latest") ➔ cc-stln $(small "$next") ($version)" rel="$latest $next"
+      shown="$(small "$latest")$reset$gray ➔ $reset${cyan}cc-stln $(small "$next") ($version)" rel="$latest $next"
     fi
   fi
 fi

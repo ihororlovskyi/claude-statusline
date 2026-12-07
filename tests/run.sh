@@ -340,7 +340,7 @@ check install-migrate-kept "$(cat "$mg/statusline.sh.bak" | tail -n 1) $(printf 
 # a clone past its latest tag shows that tag, the next patch release and the describe
 latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
 nx=$want
-[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ cc-stln rc-$(printf '%s' "${latest#v}" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ cc-stln rc-$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
 check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^cc-stln \(.*\) installed · success$/\1/p')" "$nx"
 nl=""
 [ -n "$latest" ] && [ "$want" != "$latest" ] && nl="$latest $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')"
@@ -350,7 +350,7 @@ drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "
 # a clone past its tag draws "rc-<next>" from the second line instead
 [ -n "$nl" ] && want="next"
 case "$want" in
-  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ʳᶜ [⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
+  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ʳᶜ ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
   *" "*) check install-version-drawn "$drawn" "" ;;
   *[!v0-9.]*) check install-version-drawn "$drawn" "cc-stln $want" ;;
   *) check install-version-drawn "${drawn%% *}" "cc-stln" ;;

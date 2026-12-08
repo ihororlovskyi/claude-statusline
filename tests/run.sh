@@ -394,4 +394,12 @@ hook 'gh pr view 15' 'https://github.com/acme/app/pull/15'
 hook 'glab mr create -s feat3 --title x' 'https://gitlab.example.com/grp/sub/proj/-/merge_requests/9'
 check pr-hook "$(awk '{ print $1, $2, $4, $5 }' "$hc/cc-stln/state/pr-cache" | tr '\n' ',')" \
   'acme/app dev 12 draft,acme/hooked feat 13 pending,gl:gitlab.example.com/grp/sub/proj feat3 9 pending,'
+# any other command that prints a PR or MR URL (a script, an API call with escaped JSON slashes,
+# gh pr view above) marks every entry of that repo as due for a check; other repos keep their stamp
+hook 'glab mr create -s feat4 --title y' 'https://gitlab.example.com/grp/other/-/merge_requests/2'
+hook 'python3 /tmp/mr.py' '7 opened draft https://gitlab.example.com/grp/sub/proj/-/merge_requests/7'
+hook 'curl -X POST https://api.github.com/repos/acme/hooked/pulls' '{"html_url":"https:\/\/github.com\/acme\/hooked\/pull\/16"}'
+due=$(( $(date +%s) - 300 ))
+check pr-hook-due "$(awk -v d="$due" '{ print $1, $4, ($3 < d ? "due" : "kept") }' "$hc/cc-stln/state/pr-cache" | tr '\n' ',')" \
+  'acme/app 12 due,acme/hooked 13 due,gl:gitlab.example.com/grp/sub/proj 9 due,gl:gitlab.example.com/grp/other 2 kept,'
 exit $fail

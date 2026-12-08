@@ -41,6 +41,7 @@ jobs:
           settings="$CLAUDE_CONFIG_DIR/settings.json"
           jq -e '.statusLine.type == "command" and .statusLine.refreshInterval == 60' "$settings"
           jq -e '.subagentStatusLine.command | endswith("/cc-stln/subagent.sh")' "$settings"
+          jq -e '[.hooks.PostToolUse[].hooks[].command | select(endswith("/cc-stln/pr-hook.sh"))] | length == 1' "$settings"
           jq -e '.prStatusFooterEnabled == false and .numStartups == 1' "$CLAUDE_CONFIG_DIR/.claude.json"
           jq -e '. == {"theme":"dark"}' "$settings.bak"
           sh -c "$(jq -r .statusLine.command "$settings")" < tests/cases/pro-full.json | grep -q .

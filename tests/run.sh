@@ -320,7 +320,7 @@ mkdir "$ic" || exit 1
 want=$(git -C .. describe --tags --always --dirty 2> /dev/null || echo "local clone")
 inst_out=$(CLAUDE_CONFIG_DIR="$ic" sh ../install.sh 2> /dev/null)
 check install-version-file "$(head -n 1 "$ic/cc-stln/version" 2>&1)" "$want"
-check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "7 0"
+check install-output-lines "$(printf '%s\n' "$inst_out" | grep -c .) $(printf '%s\n' "$inst_out" | grep -c statusline-version)" "8 0"
 # an install of before v0.0.29 in the config dir itself moves into cc-stln/: caches kept, old files gone
 mg="$tmp/migrate-config"
 mkdir -p "$mg/statusline-state" || exit 1
@@ -329,17 +329,18 @@ echo pr > "$mg/statusline-state/pr-cache" && echo '{}' > "$mg/usage-cache.json" 
   cp ../scripts/usage-fetch.sh "$mg/usage-fetch.sh" && echo v0.0.28 > "$mg/statusline-version" &&
   printf '#!/bin/sh\necho mine\n' > "$mg/statusline.sh.bak" || exit 1
 # a subagentStatusLine of the user's own is kept
-echo '{"subagentStatusLine":{"type":"command","command":"bash ~/mine.sh"}}' > "$mg/settings.json" || exit 1
+echo '{"subagentStatusLine":{"type":"command","command":"bash ~/mine.sh"},"hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"mine"}]}]}}' > "$mg/settings.json" || exit 1
 mg_out=$(CLAUDE_CONFIG_DIR="$mg" sh ../install.sh 2> /dev/null)
 check install-migrate "$(ls "$mg" | tr '\n' ' ')| $(ls "$mg/cc-stln" | tr '\n' ' ')| $(cat "$mg/cc-stln/state/pr-cache" "$mg/cc-stln/usage-cache.json" | tr '\n' ' ')| $(printf '%s\n' "$mg_out" | grep -c 'removed · success$') $(printf '%s\n' "$mg_out" | grep -c 'moved to')" \
-  'cc-stln settings.json settings.json.bak statusline.sh.bak | cc-stln.sh migrations.sh state subagent.sh usage-cache.json usage-fetch.sh version | pr {} | 4 2'
+  'cc-stln settings.json settings.json.bak statusline.sh.bak | cc-stln.sh migrations.sh pr-hook.sh state subagent.sh usage-cache.json usage-fetch.sh version | pr {} | 4 2'
 check install-keep-subagent "$(jq -r .subagentStatusLine.command "$mg/settings.json")" 'bash ~/mine.sh'
 check install-migrate-again "$(CLAUDE_CONFIG_DIR="$mg" sh ../install.sh 2> /dev/null | grep -c 'removed\|moved')" 0
+check install-hook "$(jq -c '[.hooks.PostToolUse[] | [.matcher, (.hooks[].command | sub(".*/"; ""))]]' "$mg/settings.json")" '[["Edit","mine"],["Bash","pr-hook.sh"]]'
 check install-migrate-kept "$(cat "$mg/statusline.sh.bak" | tail -n 1) $(printf '%s\n' "$mg_out" | grep -c 'statusline.sh.bak kept: not a cc-stln file')" 'echo mine 1'
 # a clone past its latest tag shows that tag, the next patch release and the describe
 latest=$(git -C .. describe --tags --abbrev=0 2> /dev/null)
 nx=$want
-[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ cc-stln rc-$(printf '%s' "${latest#v}" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
+[ -n "$latest" ] && [ "$want" != "$latest" ] && nx="$latest ➔ cc-stln rc-$(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }') ($want)"
 check install-next-release "$(printf '%s\n' "$inst_out" | sed -n 's/^cc-stln \(.*\) installed · success$/\1/p')" "$nx"
 nl=""
 [ -n "$latest" ] && [ "$want" != "$latest" ] && nl="$latest $(printf '%s' "$latest" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')"
@@ -349,7 +350,7 @@ drawn=$(jq -c . cases/ver-week.json | CLAUDE_CONFIG_DIR="$ic" COLUMNS=200 bash "
 # a clone past its tag draws "rc-<next>" from the second line instead
 [ -n "$nl" ] && want="next"
 case "$want" in
-  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ʳᶜ⁻[⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
+  next) check install-version-drawn "$(printf '%s' "$drawn" | grep -c '^cc-stln ʳᶜ ᵛ[⁰¹²³⁴⁵⁶⁷⁸⁹·]*$')" "1" ;;
   *" "*) check install-version-drawn "$drawn" "" ;;
   *[!v0-9.]*) check install-version-drawn "$drawn" "cc-stln $want" ;;
   *) check install-version-drawn "${drawn%% *}" "cc-stln" ;;
@@ -366,4 +367,31 @@ gl() { # <GITLAB_HOST> <host>
 }
 check gl-api-tokens "$(gl '' gitlab.com) | $(gl '' git.corp.example) | $(gl https://git.self.example/ git.self.example) | $(gl git.self.example git.self.example) | $(gl https://git.self.example git.corp.example)" \
   'api gitlab.com tok=abc | api git.corp.example tok=none | api git.self.example tok=abc | api git.self.example tok=abc | api git.corp.example tok=none'
+# pr_entry: an entry is refreshed after 5 minutes, with a PR or without; pr_fetch is a no-op, so only
+# the stamp shows a refresh
+git init -q -b dev "$tmp/ttl" || exit 1
+{ sed -n '/^pr_store() {/,/^}/p' ../scripts/statusline.sh; sed -n '/^pr_entry() {/,/^}/p' ../scripts/statusline.sh; } > "$tmp/pr_entry.sh" || exit 1
+ttl() { # <branch> <age> <number> -> "fresh" when the entry was stamped again
+  sd="$tmp/ttl-state-$1-$2-$3" && mkdir "$sd" && then=$(( $(date +%s) - $2 )) &&
+    echo "acme/ttl $1 $then $3 $3" > "$sd/pr-cache" || exit 1
+  state_dir="$sd" pr_cache="$sd/pr-cache" sh -c '. "$1"; pr_fetch() { :; }; pr_entry acme/ttl "$2" "$3"' sh "$tmp/pr_entry.sh" "$1" "$tmp/ttl" || exit 1
+  [ "$(awk '{ print $3 }' "$sd/pr-cache")" = "$then" ] && echo kept || echo fresh
+}
+check pr-ttl "$(ttl feat 200 -) $(ttl feat 280 7) $(ttl feat 400 -) $(ttl main 400 7)" 'kept kept fresh fresh'
+# pr-hook.sh: gh pr create / glab mr create put the number from the printed URL into the cache; the
+# branch is the one the command names, else the cwd branch when its origin is the repo of the URL
+hc="$tmp/hook-config"
+git init -q -b feat "$tmp/hooked" && git -C "$tmp/hooked" remote add origin git@github.com:acme/hooked.git || exit 1
+hook() { # <command> <stdout> [cwd]
+  jq -nc --arg c "$1" --arg o "$2" --arg d "${3:-$tmp}" \
+    '{tool_name: "Bash", tool_input: {command: $c}, tool_response: {stdout: $o, stderr: ""}, cwd: $d}' |
+    CLAUDE_CONFIG_DIR="$hc" sh ../scripts/pr-hook.sh
+}
+hook 'gh pr create -R acme/app --draft --head dev --title x' 'https://github.com/acme/app/pull/12'
+hook 'gh pr create --fill' 'https://github.com/acme/hooked/pull/13' "$tmp/hooked"
+hook 'gh pr create --fill' 'https://github.com/acme/other/pull/14' "$tmp/hooked"
+hook 'gh pr view 15' 'https://github.com/acme/app/pull/15'
+hook 'glab mr create -s feat3 --title x' 'https://gitlab.example.com/grp/sub/proj/-/merge_requests/9'
+check pr-hook "$(awk '{ print $1, $2, $4, $5 }' "$hc/cc-stln/state/pr-cache" | tr '\n' ',')" \
+  'acme/app dev 12 draft,acme/hooked feat 13 pending,gl:gitlab.example.com/grp/sub/proj feat3 9 pending,'
 exit $fail

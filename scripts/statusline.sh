@@ -250,6 +250,8 @@ pr_entry() {
   checked=${6:-0}
   case "$checked" in *[!0-9]*) checked=0 ;; esac
   now_pr=$(date +%s)
+  # every 5 minutes; a PR opened by gh pr create / glab mr create in a session comes at once through
+  # pr-hook.sh
   if [ $(( now_pr - checked )) -gt 300 ]; then
     unk=-
     case "$1" in gl:*) unk=? ;; esac
@@ -862,22 +864,24 @@ EOF
   fi
 fi
 # skills: the payload has no per-category context breakdown, so estimate the skill listing from
-# name + description in project and user SKILL.md frontmatter (~3 chars per token, matches /context
-# within ~10%); skills with disable-model-invocation are not listed; plugin skills are not counted
+# name + description in project and user SKILL.md frontmatter, per skill as skl-x does (the value
+# lengths at 3 chars per token, rounded per skill; a multi-line value joined by single spaces, outer
+# quotes dropped; no name: the folder name), so the sum matches the total of skl-x ls for the same
+# skills; skills with disable-model-invocation are not listed; plugin skills are not counted.
+# Characters are counted as code points (UTF-8 continuation bytes dropped); skl-x counts UTF-16
+# units, so an emoji counts one here and two there
 set --
 for f in "${project_dir:-$cwd}"/.claude/skills/*/SKILL.md "$claude_dir"/skills/*/SKILL.md; do
   # an unmatched glob stays literal, and BSD awk aborts on a missing file
   [ -f "$f" ] && set -- "$@" "$f"
 done
-# "  skills: ~3,100 tok ~0.3%": the byte total at ~3 per token, rounded to 100, and its share of the
-# context window when the payload has its size
+# "  skills: ~1,894 tok ~0.2%": the token estimate and its share of the context window when the
+# payload has its size; memory is its byte total at 3 per token
 awk_est='
-  function est(label, total, s,    n, u) {
-    if (total <= 0) return
-    n = total / 3
-    u = sprintf("%d", int(n / 100 + 0.5) * 100)
-    # under 50 tokens rounds to ~0: nothing to show
-    if (u == "0") return
+  function est(label, n, s,    u) {
+    n = int(n + 0.5)
+    if (n <= 0) return
+    u = sprintf("%d", n)
     while (u ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", u)
     printf "  %s: ~%s tok", label, u
     if (s > 0) printf " ~%.1f%%", n * 100 / s
@@ -885,17 +889,36 @@ awk_est='
 est_str=""
 # /dev/null: awk would read stdin with no files left
 { [ $# -gt 0 ] || [ -n "$mem_total" ]; } && est_str=$(LC_ALL=C awk -v s="${ctx_size:-0}" -v mem="${mem_total:-0}" "$awk_est"'
-  function flush() { if (!skip) total += len; len = 0 }
-  FNR == 1 { flush(); fm = 0; skip = 0; in_desc = 0 }
+  function chars(v) { gsub(/[\200-\277]/, "", v); return length(v) }
+  function unq(v) { return (v ~ /^".*"$/ || v ~ /^\047.*\047$/) && length(v) >= 2 ? substr(v, 2, length(v) - 2) : v }
+  function flush(    nm, d) {
+    if (file != "" && fm >= 1 && unq(val["disable-model-invocation"]) != "true") {
+      nm = ("name" in val) ? unq(val["name"]) : dir
+      d = ("description" in val) ? unq(val["description"]) : ""
+      total += int((chars(nm) + chars(d)) / 3 + 0.5)
+    }
+    split("", val); key = ""; fm = 0; done = 0; file = ""
+  }
+  FNR == 1 { flush(); file = FILENAME; dir = FILENAME; sub(/\/SKILL\.md$/, "", dir); sub(/.*\//, "", dir) }
   # CRLF files: a trailing \r would hide the --- delimiters and skip the whole file
   { sub(/\r$/, "") }
-  /^---[ \t]*$/ { fm++; in_desc = 0; next }
-  fm != 1 { next }
-  /^disable-model-invocation:[ \t]*true/ { skip = 1 }
-  /^(name|description):/ { len += length($0); in_desc = ($0 ~ /^description:/); next }
-  in_desc && /^[ \t]/ { len += length($0); next }
-  { in_desc = 0 }
-  END { flush(); est("skills", total, s); est("memory", mem, s) }' "$@" /dev/null 2>/dev/null)
+  done { next }
+  # the frontmatter is the first line "---" up to the next one
+  FNR == 1 { if ($0 == "---") fm = 1; else done = 1; next }
+  $0 == "---" { done = 1; next }
+  /^[A-Za-z0-9_-]+:/ {
+    key = $0; sub(/:.*/, "", key)
+    v = substr($0, length(key) + 2); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+    val[key] = (v ~ /^[>|][+-]?$/) ? "" : v
+    next
+  }
+  key != "" && /^[ \t]/ && /[^ \t]/ {
+    v = $0; sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+    val[key] = (val[key] == "") ? v : val[key] " " v
+    next
+  }
+  /[^ \t]/ { key = "" }
+  END { flush(); if (total > 0) est("skills", total, s); est("memory", mem / 3, s) }' "$@" /dev/null 2>/dev/null)
 
 # skills:/memory: estimates; nothing to show draws no line. The first label is right-aligned to
 # $bar_lw, as the bar labels (its colon lands in their column), so the line is printed once
@@ -912,6 +935,184 @@ print_est() {
   printf "%s${est_lead}${gray}%s\033[0m\n" "$p6" "$est_txt"
 }
 
+# the session line, printed right under the skills:/memory: line (before the bars); its total
+# part goes to last_line, the last line of all
+last_line=""
+print_started() {
+# last line: when the session started (its first transcript entry, also after /rewind), how long
+# it has been going, and the prompt cache age: the time since the last API response, the last
+# assistant entry of the file (read from the end; after /rewind too, as the request still
+# refreshed the cache of the shared prefix). Synthetic entries (API errors, "No response
+# requested") and sidechain ones made no main request; up to 20 matches are tried.
+# "<epoch> <5|->": 5 when that response wrote the cache with the 5-minute TTL only
+cache_at=""
+[ -n "$start" ] && cache_at=$($rev "$transcript" 2>/dev/null | grep -m 20 '"type":"assistant"' | jq -nrR '
+  first(inputs | fromjson? | select(type == "object" and .type == "assistant" and .isSidechain != true and .message.model != "<synthetic>")) |
+  (.timestamp | strings | sub("\\.[0-9]+"; "") | fromdateiso8601? | floor) as $at |
+  (.message.usage.cache_creation | if type == "object" then . else {} end) as $w |
+  "\($at) \(if ($w.ephemeral_5m_input_tokens // 0) > 0 and ($w.ephemeral_1h_input_tokens // 0) == 0 then 5 else "-" end)"' 2>/dev/null)
+# total tokens of the whole session, counted as the Auto Reviewer's "Used:" footer counts a run:
+# input + output + cache creation + cache read of every response, summed over the main transcript
+# and the subagent ones next to it. The payload has no such field (its context_window totals are
+# input/output only, no cache tokens), so the transcripts are read incrementally. A response
+# written as several records (one per content block, same message id, same usage) counts once:
+# only the last id is kept in the state, as the records of one response are adjacent.
+# State "tok-<cksum of the transcript path>": "v1", then per file "P <path>" and
+# "<fingerprint> <offset> <sum before last id> <last id> <last id tokens>". A file smaller than
+# its offset or with another first 256 bytes is read again; the part after the last complete line
+# is left for the next render; at most 8 MB per file and render, with no total until caught up.
+tok_total=""
+tok_scan() {
+  # $1: file, state lines in $tok_old; sets tok_sum, appends the state to $tok_new, tok_ok=0 if behind
+  tok_sum=0
+  tf=$1
+  tf_size=$(wc -c < "$tf" 2>/dev/null | tr -d ' ')
+  case "$tf_size" in ''|*[!0-9]*) tok_ok=0; return ;; esac
+  tf_fp=$(head -c 256 "$tf" 2>/dev/null | cksum)
+  tf_fp=${tf_fp%% *}
+  o_fp="" o_off=0 o_base=0 o_lid="-" o_lt=0 cur="" hit=""
+  while IFS= read -r l; do
+    case "$l" in
+      "P "*) cur=${l#P } ;;
+      ""|"D "*) ;;
+      *)
+        if [ "$cur" = "$tf" ]; then
+          set -- $l
+          o_fp=$1 o_off=$2 o_base=$3 o_lid=$4 o_lt=$5
+          hit=1
+          break
+        fi ;;
+    esac
+  done <<EOT
+$tok_old
+EOT
+  case "$o_off$o_base$o_lt" in ''|*[!0-9]*) hit="" ;; esac
+  if [ -z "$hit" ] || [ "$o_fp" != "$tf_fp" ] || [ "$o_off" -gt "$tf_size" ]; then
+    o_off=0 o_base=0 o_lid="-" o_lt=0
+  fi
+  if [ "$o_off" -lt "$tf_size" ]; then
+    chunk="$state_dir/tok.$$.chunk"
+    mkdir -p "$state_dir" 2>/dev/null
+    # a killed render must not leave the chunk behind (the signal trap also stops the render)
+    trap 'rm -f "$chunk"' EXIT
+    trap 'rm -f "$chunk"; exit 1' HUP INT TERM
+    tail -c +$(( o_off + 1 )) "$tf" 2>/dev/null | head -c 8388608 > "$chunk" 2>/dev/null
+    cs=$(wc -c < "$chunk" 2>/dev/null | tr -d ' ')
+    # a full chunk means more is waiting: no total until the next renders catch up
+    [ "${cs:-0}" -ge 8388608 ] && tok_ok=0
+    # cut the chunk after its last complete line
+    if [ "${cs:-0}" -gt 0 ] && [ -n "$(tail -c 1 "$chunk" | tr -d '\n')" ]; then
+      cs=$(( cs - $(tail -n 1 "$chunk" | wc -c) ))
+    fi
+    if [ "${cs:-0}" -gt 0 ]; then
+      r=$(head -c "$cs" "$chunk" | grep -a '"type":"assistant"' | jq -nrR --argjson b "$o_base" --arg i "$o_lid" --argjson t "$o_lt" '
+        def n: if type == "number" and . >= 0 then . else 0 end;
+        reduce (inputs | fromjson? | select(type == "object" and .type == "assistant" and (.message | type == "object") and .message.model != "<synthetic>" and (.message.usage | type == "object")) |
+          {id: ((.message.id // .requestId // .uuid) | if type == "string" and test("^[A-Za-z0-9_-]+$") then . else "" end),
+           t: (.message.usage | (.input_tokens | n) + (.output_tokens | n) + (.cache_creation_input_tokens | n) + (.cache_read_input_tokens | n))}) as $x
+          ({b: $b, i: $i, t: $t};
+           if $x.id != "" and $x.id == .i then .t = ([.t, $x.t] | max)
+           else .b += .t | .i = (if $x.id == "" then "-" else $x.id end) | .t = $x.t end) |
+        "\(.b) \(.i) \(.t)"' 2>/dev/null)
+      rm -f "$chunk" 2>/dev/null
+      trap - EXIT HUP INT TERM
+      case "$r" in
+        [0-9]*" "*" "[0-9]*)
+          set -- $r
+          o_base=$1 o_lid=$2 o_lt=$3
+          o_off=$(( o_off + cs )) ;;
+        *) tok_ok=0; return ;;
+      esac
+    else
+      rm -f "$chunk" 2>/dev/null
+      trap - EXIT HUP INT TERM
+    fi
+  fi
+  tok_new="$tok_new${nl}P $tf${nl}$tf_fp $o_off $o_base $o_lid $o_lt"
+  tok_sum=$(( o_base + o_lt ))
+}
+if [ -n "$start" ] && [ -f "$transcript" ]; then
+  tok_key=$(printf '%s' "$transcript" | cksum)
+  tok_state="$state_dir/tok-${tok_key%% *}"
+  tok_old="" tok_new="v1" tok_ok=1 tok_all=0
+  if [ -f "$tok_state" ]; then
+    tok_old=$(cat "$tok_state" 2>/dev/null)
+    case "$tok_old" in "v1"*) tok_old=${tok_old#v1} ;; *) tok_old="" ;; esac
+  fi
+  for tf in "$transcript" "${transcript%.jsonl}"/subagents/agent-*.jsonl; do
+    [ -f "$tf" ] || continue
+    tok_scan "$tf"
+    tok_all=$(( tok_all + tok_sum ))
+  done
+  # a total of zero (no response yet, or only synthetic ones) shows nothing
+  [ "$tok_ok" = 1 ] && [ "$tok_all" -gt 0 ] && tok_total=$tok_all
+  # growth since the current prompt started, as "+N tok" after the total on the last line: the promptId of the last
+  # user entry marks the prompt, the state line "D <promptId> <base> <last>" holds the total when
+  # it started (a new promptId takes the previous last as base); no state yet, or a base above the
+  # total (a replaced transcript), shows nothing
+  tok_delta=""
+  tok_d=$(printf '%s\n' "$tok_old" | grep '^D ' | tail -n 1)
+  tok_pid=$(tail -c 262144 "$transcript" 2>/dev/null | grep -o '"promptId":"[A-Za-z0-9_-]*"' | tail -n 1 | cut -d'"' -f4)
+  if [ -n "$tok_total" ] && [ -n "$tok_pid" ]; then
+    d_p="" d_b="" d_l=""
+    [ -n "$tok_d" ] && read -r _ d_p d_b d_l <<EOT
+$tok_d
+EOT
+    case "$d_b$d_l" in ''|*[!0-9]*) d_p="" ;; esac
+    if [ -z "$d_p" ]; then d_base=$tok_total
+    elif [ "$d_p" != "$tok_pid" ]; then d_base=$d_l
+    else d_base=$d_b; fi
+    [ "$tok_total" -lt "$d_base" ] && d_base=$tok_total
+    tok_delta=$(( tok_total - d_base ))
+    tok_d="D $tok_pid $d_base $tok_total"
+  fi
+  [ -n "$tok_d" ] && tok_new="$tok_new${nl}$tok_d"
+  if [ "$tok_new" != "v1$tok_old" ]; then
+    { mkdir -p "$state_dir" && printf '%s\n' "$tok_new" > "$tok_state.$$" &&
+      mv -f "$tok_state.$$" "$tok_state"; } 2>/dev/null || rm -f "$tok_state.$$" 2>/dev/null
+  fi
+fi
+case "$start" in
+  [0-9]*)
+    now=$(date +%s)
+    # a session from another day names the day
+    fmt=+%H:%M
+    [ $(( now - start )) -ge 86400 ] && fmt="+%a %H:%M"
+    started=$(LC_ALL=C date -r "$start" "$fmt" 2>/dev/null || LC_ALL=C date -d "@$start" "$fmt" 2>/dev/null)
+    # both durations name days from a day. The cache age is green while every cache TTL is alive,
+    # yellow once only a 1-hour one can be (from 5 minutes), red from 1 hour; after a response that
+    # wrote the 5-minute TTL only, red from 5 minutes
+    # two lines: "session started ... going ... cache ..." printed here, under skills:/memory:, and
+    # "total ..." kept in last_line for the very end, where the version is drawn on the right
+    started_out=$(LC_ALL=C awk -v s="$start" -v at="$started" -v c="$cache_at" -v tk="$tok_total" -v td="$tok_delta" -v now="$now" -v g="$gray" -v p6="$p6" "$awk_fmt"'
+    function fmtd(x) { return x >= 86400 ? sprintf("%dd %dh %dm", x / 86400, (x % 86400) / 3600, (x % 3600) / 60) : fmt(x) }
+    BEGIN {
+      d = now > s ? now - s : 0
+      printf "%s%ssession started\033[0m \033[0;37m%s\033[0m  %sgoing\033[0m \033[0;37m%s\033[0m", p6, g, at, g, fmtd(d)
+      if (split(c, f, " ") == 2 && f[1] ~ /^[0-9]+$/) {
+        a = now > f[1] + 0 ? now - f[1] : 0
+        col = (a >= 3600 || (f[2] == "5" && a >= 300) ? "31" : (a >= 300 ? "33" : "32"))
+        printf "  %scache\033[0m \033[0;%sm%s\033[0m", g, col, fmtd(a)
+      }
+      printf "\n"
+      r = ""
+      if (tk ~ /^[0-9]+$/) {
+        u = sprintf("%d", tk)
+        while (u ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", u)
+        r = r sprintf("  %stotal\033[0m \033[0;37m%s\033[0m %stok\033[0m", g, u, g)
+        if (td ~ /^[0-9]+$/ && td + 0 > 0) {
+          v = sprintf("%d", td)
+          while (v ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", v)
+          r = r sprintf("  \033[0;37m+%s\033[0m %stok\033[0m", v, g)
+        }
+      }
+      if (r != "") printf "%s%s", p6, substr(r, 3)
+    }')
+    printf '%s\n' "${started_out%%"$nl"*}"
+    case "$started_out" in *"$nl"?*) last_line=${started_out#*"$nl"} ;; esac
+    ;;
+esac
+}
 if [ -n "$used" ]; then
   # current_usage gives exact tokens; older payloads only have the percentage
   ctx_n=$(LC_ALL=C awk -v s="${ctx_size:-0}" -v p="$used" -v n="$ctx_tokens" 'BEGIN {
@@ -1106,6 +1307,7 @@ EOF
 $scoped_rows
 EOF
   print_est
+  print_started
   ctx_bar=$(render_bar "$lbl_ctx" "$used_int")
   # without a 5hours line the cost goes on the used line, else here
   [ -z "$session_pct" ] && { [ -z "$spend_pct" ] || [ -z "$spend_used" ]; } && ctx_info="$ctx_info$cost_str"
@@ -1167,182 +1369,17 @@ EOF
   fi
 else
   print_est
+  print_started
 fi
 
-# last line: when the session started (its first transcript entry, also after /rewind), how long
-# it has been going, and the prompt cache age: the time since the last API response, the last
-# assistant entry of the file (read from the end; after /rewind too, as the request still
-# refreshed the cache of the shared prefix). Synthetic entries (API errors, "No response
-# requested") and sidechain ones made no main request; up to 20 matches are tried.
-# "<epoch> <5|->": 5 when that response wrote the cache with the 5-minute TTL only
-cache_at=""
-[ -n "$start" ] && cache_at=$($rev "$transcript" 2>/dev/null | grep -m 20 '"type":"assistant"' | jq -nrR '
-  first(inputs | fromjson? | select(type == "object" and .type == "assistant" and .isSidechain != true and .message.model != "<synthetic>")) |
-  (.timestamp | strings | sub("\\.[0-9]+"; "") | fromdateiso8601? | floor) as $at |
-  (.message.usage.cache_creation | if type == "object" then . else {} end) as $w |
-  "\($at) \(if ($w.ephemeral_5m_input_tokens // 0) > 0 and ($w.ephemeral_1h_input_tokens // 0) == 0 then 5 else "-" end)"' 2>/dev/null)
-# total tokens of the whole session, counted as the Auto Reviewer's "Used:" footer counts a run:
-# input + output + cache creation + cache read of every response, summed over the main transcript
-# and the subagent ones next to it. The payload has no such field (its context_window totals are
-# input/output only, no cache tokens), so the transcripts are read incrementally. A response
-# written as several records (one per content block, same message id, same usage) counts once:
-# only the last id is kept in the state, as the records of one response are adjacent.
-# State "tok-<cksum of the transcript path>": "v1", then per file "P <path>" and
-# "<fingerprint> <offset> <sum before last id> <last id> <last id tokens>". A file smaller than
-# its offset or with another first 256 bytes is read again; the part after the last complete line
-# is left for the next render; at most 8 MB per file and render, with no total until caught up.
-tok_total=""
-tok_scan() {
-  # $1: file, state lines in $tok_old; sets tok_sum, appends the state to $tok_new, tok_ok=0 if behind
-  tok_sum=0
-  tf=$1
-  tf_size=$(wc -c < "$tf" 2>/dev/null | tr -d ' ')
-  case "$tf_size" in ''|*[!0-9]*) tok_ok=0; return ;; esac
-  tf_fp=$(head -c 256 "$tf" 2>/dev/null | cksum)
-  tf_fp=${tf_fp%% *}
-  o_fp="" o_off=0 o_base=0 o_lid="-" o_lt=0 cur="" hit=""
-  while IFS= read -r l; do
-    case "$l" in
-      "P "*) cur=${l#P } ;;
-      ""|"D "*) ;;
-      *)
-        if [ "$cur" = "$tf" ]; then
-          set -- $l
-          o_fp=$1 o_off=$2 o_base=$3 o_lid=$4 o_lt=$5
-          hit=1
-          break
-        fi ;;
-    esac
-  done <<EOT
-$tok_old
-EOT
-  case "$o_off$o_base$o_lt" in ''|*[!0-9]*) hit="" ;; esac
-  if [ -z "$hit" ] || [ "$o_fp" != "$tf_fp" ] || [ "$o_off" -gt "$tf_size" ]; then
-    o_off=0 o_base=0 o_lid="-" o_lt=0
-  fi
-  if [ "$o_off" -lt "$tf_size" ]; then
-    chunk="$state_dir/tok.$$.chunk"
-    mkdir -p "$state_dir" 2>/dev/null
-    # a killed render must not leave the chunk behind (the signal trap also stops the render)
-    trap 'rm -f "$chunk"' EXIT
-    trap 'rm -f "$chunk"; exit 1' HUP INT TERM
-    tail -c +$(( o_off + 1 )) "$tf" 2>/dev/null | head -c 8388608 > "$chunk" 2>/dev/null
-    cs=$(wc -c < "$chunk" 2>/dev/null | tr -d ' ')
-    # a full chunk means more is waiting: no total until the next renders catch up
-    [ "${cs:-0}" -ge 8388608 ] && tok_ok=0
-    # cut the chunk after its last complete line
-    if [ "${cs:-0}" -gt 0 ] && [ -n "$(tail -c 1 "$chunk" | tr -d '\n')" ]; then
-      cs=$(( cs - $(tail -n 1 "$chunk" | wc -c) ))
-    fi
-    if [ "${cs:-0}" -gt 0 ]; then
-      r=$(head -c "$cs" "$chunk" | grep -a '"type":"assistant"' | jq -nrR --argjson b "$o_base" --arg i "$o_lid" --argjson t "$o_lt" '
-        def n: if type == "number" and . >= 0 then . else 0 end;
-        reduce (inputs | fromjson? | select(type == "object" and .type == "assistant" and (.message | type == "object") and .message.model != "<synthetic>" and (.message.usage | type == "object")) |
-          {id: ((.message.id // .requestId // .uuid) | if type == "string" and test("^[A-Za-z0-9_-]+$") then . else "" end),
-           t: (.message.usage | (.input_tokens | n) + (.output_tokens | n) + (.cache_creation_input_tokens | n) + (.cache_read_input_tokens | n))}) as $x
-          ({b: $b, i: $i, t: $t};
-           if $x.id != "" and $x.id == .i then .t = ([.t, $x.t] | max)
-           else .b += .t | .i = (if $x.id == "" then "-" else $x.id end) | .t = $x.t end) |
-        "\(.b) \(.i) \(.t)"' 2>/dev/null)
-      rm -f "$chunk" 2>/dev/null
-      trap - EXIT HUP INT TERM
-      case "$r" in
-        [0-9]*" "*" "[0-9]*)
-          set -- $r
-          o_base=$1 o_lid=$2 o_lt=$3
-          o_off=$(( o_off + cs )) ;;
-        *) tok_ok=0; return ;;
-      esac
-    else
-      rm -f "$chunk" 2>/dev/null
-      trap - EXIT HUP INT TERM
-    fi
-  fi
-  tok_new="$tok_new${nl}P $tf${nl}$tf_fp $o_off $o_base $o_lid $o_lt"
-  tok_sum=$(( o_base + o_lt ))
-}
-if [ -n "$start" ] && [ -f "$transcript" ]; then
-  tok_key=$(printf '%s' "$transcript" | cksum)
-  tok_state="$state_dir/tok-${tok_key%% *}"
-  tok_old="" tok_new="v1" tok_ok=1 tok_all=0
-  if [ -f "$tok_state" ]; then
-    tok_old=$(cat "$tok_state" 2>/dev/null)
-    case "$tok_old" in "v1"*) tok_old=${tok_old#v1} ;; *) tok_old="" ;; esac
-  fi
-  for tf in "$transcript" "${transcript%.jsonl}"/subagents/agent-*.jsonl; do
-    [ -f "$tf" ] || continue
-    tok_scan "$tf"
-    tok_all=$(( tok_all + tok_sum ))
-  done
-  # a total of zero (no response yet, or only synthetic ones) shows nothing
-  [ "$tok_ok" = 1 ] && [ "$tok_all" -gt 0 ] && tok_total=$tok_all
-  # growth since the current prompt started, as "+N tok" after the total on the last line: the promptId of the last
-  # user entry marks the prompt, the state line "D <promptId> <base> <last>" holds the total when
-  # it started (a new promptId takes the previous last as base); no state yet, or a base above the
-  # total (a replaced transcript), shows nothing
-  tok_delta=""
-  tok_d=$(printf '%s\n' "$tok_old" | grep '^D ' | tail -n 1)
-  tok_pid=$(tail -c 262144 "$transcript" 2>/dev/null | grep -o '"promptId":"[A-Za-z0-9_-]*"' | tail -n 1 | cut -d'"' -f4)
-  if [ -n "$tok_total" ] && [ -n "$tok_pid" ]; then
-    d_p="" d_b="" d_l=""
-    [ -n "$tok_d" ] && read -r _ d_p d_b d_l <<EOT
-$tok_d
-EOT
-    case "$d_b$d_l" in ''|*[!0-9]*) d_p="" ;; esac
-    if [ -z "$d_p" ]; then d_base=$tok_total
-    elif [ "$d_p" != "$tok_pid" ]; then d_base=$d_l
-    else d_base=$d_b; fi
-    [ "$tok_total" -lt "$d_base" ] && d_base=$tok_total
-    tok_delta=$(( tok_total - d_base ))
-    tok_d="D $tok_pid $d_base $tok_total"
-  fi
-  [ -n "$tok_d" ] && tok_new="$tok_new${nl}$tok_d"
-  if [ "$tok_new" != "v1$tok_old" ]; then
-    { mkdir -p "$state_dir" && printf '%s\n' "$tok_new" > "$tok_state.$$" &&
-      mv -f "$tok_state.$$" "$tok_state"; } 2>/dev/null || rm -f "$tok_state.$$" 2>/dev/null
-  fi
-fi
-case "$start" in
-  [0-9]*)
-    now=$(date +%s)
-    # a session from another day names the day
-    fmt=+%H:%M
-    [ $(( now - start )) -ge 86400 ] && fmt="+%a %H:%M"
-    started=$(LC_ALL=C date -r "$start" "$fmt" 2>/dev/null || LC_ALL=C date -d "@$start" "$fmt" 2>/dev/null)
-    # both durations name days from a day. The cache age is green while every cache TTL is alive,
-    # yellow once only a 1-hour one can be (from 5 minutes), red from 1 hour; after a response that
-    # wrote the 5-minute TTL only, red from 5 minutes
-    LC_ALL=C awk -v s="$start" -v at="$started" -v c="$cache_at" -v tk="$tok_total" -v td="$tok_delta" -v now="$now" -v g="$gray" -v p6="$p6" "$awk_fmt"'
-    function fmtd(x) { return x >= 86400 ? sprintf("%dd %dh %dm", x / 86400, (x % 86400) / 3600, (x % 3600) / 60) : fmt(x) }
-    BEGIN {
-      d = now > s ? now - s : 0
-      printf "%s%ssession started\033[0m \033[0;37m%s\033[0m  %sgoing\033[0m \033[0;37m%s\033[0m", p6, g, at, g, fmtd(d)
-      if (split(c, f, " ") == 2 && f[1] ~ /^[0-9]+$/) {
-        a = now > f[1] + 0 ? now - f[1] : 0
-        col = (a >= 3600 || (f[2] == "5" && a >= 300) ? "31" : (a >= 300 ? "33" : "32"))
-        printf "  %scache\033[0m \033[0;%sm%s\033[0m", g, col, fmtd(a)
-      }
-      if (tk ~ /^[0-9]+$/) {
-        u = sprintf("%d", tk)
-        while (u ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", u)
-        printf "  %stotal\033[0m \033[0;37m%s\033[0m %stok\033[0m", g, u, g
-        if (td ~ /^[0-9]+$/ && td + 0 > 0) {
-          v = sprintf("%d", td)
-          while (v ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", v)
-          printf "  \033[0;37m+%s\033[0m %stok\033[0m", v, g
-        }
-      }
-      printf "\n"
-    }'
-    ;;
-esac
 
+[ -n "$last_line" ] && printf '%s\n' "$last_line"
 exit 0
 } | {
   # The installed version, right-aligned on the last line. install.sh writes the version to
   # <config dir>/cc-stln/version, and for a branch or a clone past its tag a second line
   # "<latest tag> [<next release>]", drawn instead as the next release with an rc mark first,
-  # "rc-0.0.28" small, no v (main: "v0.0.27");
+  # "rc v0.0.28" small (ʳᶜ ᵛ⁰·⁰·²⁸), v kept as in tags (main: "v0.0.27");
   # a missing, empty or invalid first line draws nothing, an invalid second line is ignored.
   # Only builtins run here: the one process is the subshell of the pipeline. LC_ALL=C makes
   # [A-Za-z] and the length byte-wise whatever the locale of the terminal.
@@ -1382,9 +1419,9 @@ exit 0
       v?*)
         if small "$rl"; then
           shown=$sm vw=$smw
-          # ʳᶜ⁻: three columns
+          # "ʳᶜ ": three columns
           case "$rn" in
-            v?*) small "${rn#v}" && shown="ʳᶜ⁻$sm" vw=$(( smw + 3 )) ;;
+            v?*) small "$rn" && shown="ʳᶜ $sm" vw=$(( smw + 3 )) ;;
           esac
         fi ;;
     esac

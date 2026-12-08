@@ -167,6 +167,16 @@ pr_label() {
   fi
 }
 
+# the repo name as an OSC 8 hyperlink to its web page (GitHub owner/repo, or a GitLab "gl:<host>/<path>"
+# key); plain text without a remote slug
+repo_link() {
+  case "$1" in
+    '') printf '%s' "$2" ;;
+    gl:*) printf '\033]8;;https://%s\007%s\033]8;;\007' "${1#gl:}" "$2" ;;
+    *) printf '\033]8;;https://github.com/%s\007%s\033]8;;\007' "$1" "$2" ;;
+  esac
+}
+
 # PR cache, one "<owner/repo> <branch> <checked> <number|-> <state|->" line per branch; the
 # render never waits for gh: a stale entry is stamped as checked and refreshed in the background
 pr_cache="$state_dir/pr-cache"
@@ -556,7 +566,7 @@ esac
 [ -n "$prompts_str" ] && think_str=$(printf "%s ${gray}·\033[0m %s" "$think_str" "${prompts_str#  }")
 printf "%s%s\n" "$think_str" "$cost_line1"
 # line 2: the project, branch and PR
-printf "\033[1;32m➜\033[0m  $cyan%s\033[0m%s%s\n" "$dir" "$git_info" "$pr_str"
+printf "\033[1;32m➜\033[0m  $cyan%s\033[0m%s%s\n" "$(repo_link "$cwd_pslug" "$dir")" "$git_info" "$pr_str"
 
 # one line per other repo the session edited
 while IFS= read -r root; do
@@ -599,7 +609,7 @@ while IFS= read -r root; do
     fi
     wt=$(printf " ${gray}wt:\033[0m$cyan%s\033[0m" "$(basename "$root")")
   fi
-  printf "${gray}↳\033[0m  $cyan%s\033[0m%s%s%s\n" "$name" "$wt" "$(git_label "$root" "$label" "$dirty_wt")" "$repo_pr"
+  printf "${gray}↳\033[0m  $cyan%s\033[0m%s%s%s\n" "$(repo_link "$pslug" "$name")" "$wt" "$(git_label "$root" "$label" "$dirty_wt")" "$repo_pr"
 done <<EOF
 $roots
 EOF

@@ -935,8 +935,8 @@ print_est() {
   printf "%s${est_lead}${gray}%s\033[0m\n" "$p6" "$est_txt"
 }
 
-# the session line, printed right under the skills:/memory: line (before the bars); its cache and
-# total part goes to last_line, the last line of all
+# the session line, printed right under the skills:/memory: line (before the bars); its total
+# part goes to last_line, the last line of all
 last_line=""
 print_started() {
 # last line: when the session started (its first transcript entry, also after /rewind), how long
@@ -1082,19 +1082,20 @@ case "$start" in
     # both durations name days from a day. The cache age is green while every cache TTL is alive,
     # yellow once only a 1-hour one can be (from 5 minutes), red from 1 hour; after a response that
     # wrote the 5-minute TTL only, red from 5 minutes
-    # two lines: "session started ... going ..." printed here, under skills:/memory:, and "cache ...
-    # total ..." kept in last_line for the very end, where the version is drawn on the right
+    # two lines: "session started ... going ... cache ..." printed here, under skills:/memory:, and
+    # "total ..." kept in last_line for the very end, where the version is drawn on the right
     started_out=$(LC_ALL=C awk -v s="$start" -v at="$started" -v c="$cache_at" -v tk="$tok_total" -v td="$tok_delta" -v now="$now" -v g="$gray" -v p6="$p6" "$awk_fmt"'
     function fmtd(x) { return x >= 86400 ? sprintf("%dd %dh %dm", x / 86400, (x % 86400) / 3600, (x % 3600) / 60) : fmt(x) }
     BEGIN {
       d = now > s ? now - s : 0
-      printf "%s%ssession started\033[0m \033[0;37m%s\033[0m  %sgoing\033[0m \033[0;37m%s\033[0m\n", p6, g, at, g, fmtd(d)
-      r = ""
+      printf "%s%ssession started\033[0m \033[0;37m%s\033[0m  %sgoing\033[0m \033[0;37m%s\033[0m", p6, g, at, g, fmtd(d)
       if (split(c, f, " ") == 2 && f[1] ~ /^[0-9]+$/) {
         a = now > f[1] + 0 ? now - f[1] : 0
         col = (a >= 3600 || (f[2] == "5" && a >= 300) ? "31" : (a >= 300 ? "33" : "32"))
-        r = r sprintf("  %scache\033[0m \033[0;%sm%s\033[0m", g, col, fmtd(a))
+        printf "  %scache\033[0m \033[0;%sm%s\033[0m", g, col, fmtd(a)
       }
+      printf "\n"
+      r = ""
       if (tk ~ /^[0-9]+$/) {
         u = sprintf("%d", tk)
         while (u ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", u)
